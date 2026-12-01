@@ -1,4 +1,4 @@
-const CACHE_NAME = "scoreboard-v1.1.99-r219";
+const CACHE_NAME = "scoreboard-v1.1.99-r220";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -74,7 +74,7 @@ const APP_SHELL = [
   "./r99-update.js?v=1196",
   "./r109-update.js?v=1192",
   "./r110-update.js?v=1166",
-  "./r111-update.js?v=1166",
+  "./r111-update.js?v=1167",
   "./r112-update.js?v=1166",
   "./r113-update.js?v=1166",
   "./r114-update.js?v=1166",
