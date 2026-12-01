@@ -1,4 +1,4 @@
-const CACHE_NAME = "scoreboard-v1.1.99-r218";
+const CACHE_NAME = "scoreboard-v1.1.99-r219";
 const APP_SHELL = [
   "./",
   "./index.html",
