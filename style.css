@@ -6606,10 +6606,7 @@ textarea:focus-visible {
   width: 60px;
 }
 
-.live-summary-table th:nth-child(3),
-.live-summary-table td:nth-child(3) {
-  width: 90px;
-}
+/* Round widths are controlled uniformly by summary-col-round and summary-round. */
 
 .live-summary-table .summary-archer-name {
   text-align: left;
