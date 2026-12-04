@@ -5569,6 +5569,8 @@ function applyRounds() {
 
 
   scoring();
+  // Keep the round selector open after resizing so new rounds are immediately available.
+  manageRounds();
 }
 
 
