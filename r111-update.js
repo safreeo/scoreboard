@@ -38,6 +38,7 @@
       const arrows=Math.max(1,Number(S.setup.arrows)||1);for(const a of S.session.archers||[]){for(let r=0;r<S.setup.rounds;r++){const sr=a.scores[r]||(a.scores[r]=[]),lr=a.locked[r]||(a.locked[r]=[]);while(sr.length<requested)sr.push(Array(arrows).fill(''));sr.length=requested;while(lr.length<requested)lr.push(false);lr.length=requested;}a.e=Math.min(a.e||1,requested);}S.setup.ends=requested;S.session.setup.ends=requested;S.session.currentEnd=Math.min(S.session.currentEnd||1,requested);
       if(requested>current){
         const round=currentRoundNo(),a=activeArcher();
+        S.session.roundReady=false;
         if(S.setup.practiceType!=='target'){S.setup.checkPoints=requested;S.session.setup.checkPoints=requested;}
         if(a && endLocked(a,round,currentEndNo())){
           const next=nextSequentialEndForArcher(a,round);
