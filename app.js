@@ -3902,6 +3902,8 @@ function scoring() {
   const locked = endLocked(a, round, end);
   const complete = endComplete(a, round, end);
   const roundComplete = allArchersRoundComplete(round);
+  // A previously finished round can become incomplete after adding Ends.
+  if (!roundComplete) S.session.roundReady = false;
   const sessionComplete = allSessionComplete();
 
   const archerChanged = lastScoringArcherIndex !== S.session.idx;
@@ -4943,11 +4945,21 @@ function manageEnds() {
   `;
 
 
+  bindResizeModalStepper(overlay, "manageEndValue");
   document.body.appendChild(
     overlay
   );
 }
 
+function bindResizeModalStepper(overlay, id) {
+  const buttons = overlay.querySelectorAll(".stepper button");
+  buttons.forEach((button, index) => {
+    button.type = "button";
+    button.style.touchAction = "manipulation";
+    button.removeAttribute("onclick");
+    button.addEventListener("click", () => stepModalValue(id, index === 0 ? -1 : 1));
+  });
+}
 
 function gameCPSelectorHTML() {
   if (!S.session || S.setup.practiceType === "target") return "";
@@ -5358,6 +5370,7 @@ function manageRounds() {
     </div>
   `;
 
+  bindResizeModalStepper(overlay, "manageRoundValue");
   document.body.appendChild(overlay);
 }
 
