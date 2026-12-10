@@ -71,7 +71,7 @@ r76Share=function(h,o){
     if(i<ranking.length-1) lines.push('');
   });
   lines.push('--------------------------------------------------');
-  lines.push('App: SCOREBOARD');
+  lines.push('App: Scoreboard');
   if(h.location) lines.push(`Loc: ${h.location}`);
   window.open('https://wa.me/?text='+encodeURIComponent(lines.join('\n')),'_blank');
 };
