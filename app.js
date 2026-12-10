@@ -7688,7 +7688,7 @@ function shareSummary(
 
 
   lines.push(
-    "App: SCOREBOARD"
+    "App: Scoreboard"
   );
 
 
