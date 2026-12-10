@@ -41,7 +41,7 @@
       if(o.has('score'))detail.push(`${bm?'Markah':'Score'}: ${m.score.toFixed(1)}%`);
       if(detail.length)lines.push(`    └ ${detail.join(' | ')}`);if(i<ranking.length-1)lines.push('');
     });
-    lines.push('--------------------------------------------------');lines.push('App: SCOREBOARD');if(h.location)lines.push(`${bm?'Lokasi':'Loc'}: ${h.location}`);
+    lines.push('--------------------------------------------------');lines.push('App: Scoreboard');if(h.location)lines.push(`${bm?'Lokasi':'Loc'}: ${h.location}`);
     const a=document.createElement('a');a.href='https://wa.me/?text='+encodeURIComponent(lines.join('\n'));a.target='_blank';a.rel='noopener';document.body.appendChild(a);a.click();a.remove();
   };
 
