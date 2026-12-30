@@ -5,7 +5,7 @@
    ========================================================= */
 
 const A = document.getElementById("app");
-const SCOREBOARD_BUILD_INFO = Object.freeze({version:"1.1.102",date:"30 December 2026"});
+const SCOREBOARD_BUILD_INFO = Object.freeze({version:"1.1.103",date:"30 December 2026"});
 
 const LS = (key, fallback) => {
   try {
@@ -6402,7 +6402,7 @@ function historyListHTML() {
               <div class="history-result">
 
                 <b>
-                  ${h.setup?.fixedArcher?.version === 1 ? `${esc(h.setup.fixedArcher.teamName)} • ${fixedTeamTotal(h)} pts` : leader ? `${leader.metrics.total} pts` : "-"}
+                  ${h.setup?.fixedArcher?.version === 1 ? `${esc(fixedTeamHistoryText(h))}` : leader ? `${leader.metrics.total} pts` : "-"}
                 </b>
 
                 ${!h.note ? `<div class="history-note-actions"><button class="history-note-inline" onclick="event.stopPropagation(); editHistoryNote(${index})">📝 ADD NOTE</button></div>` : ``}
@@ -8659,7 +8659,7 @@ function personalBestHTML(
     const metric = profileScoreForSession(h, profileArcher);
     if (!metric) return;
 
-    const distance = Number(setup.fixedArcher?.version === 1 ? (archer.fixedDistance || setup.fixedArcher.distances[h.archers.indexOf(archer)]) : setup.distance) || 0;
+    const distance = Number(setup.fixedArcher?.version === 1 ? (archer.fixedDistance || setup.fixedArcher.distances[h.archers.indexOf(archer)%3]) : setup.distance) || 0;
     if (!distance) return;
 
     const current = best.get(distance);
@@ -10373,6 +10373,7 @@ function exportSelectedExcel() {
     const isGame = setup.practiceType && setup.practiceType !== "target";
     const isMulti = !isGame && setup.distanceMode === "multiple";
     const sessionTitle = String(h.title || "").trim() || "Archery Practice Result";
+    const fixedTeams = setup.fixedArcher?.version === 1 ? fixedTeamResults(h) : [];
     const groupValues = [...new Set(Object.values(h.groups || {}).filter(Boolean))];
     const laneValues = [...new Set(Object.values(h.lanes || {}).filter(Boolean))];
 
@@ -10388,7 +10389,7 @@ function exportSelectedExcel() {
       rows.push(["Arrows / End", setup.arrows]);
     } else {
       rows.push(["Distance", resultDistanceText(setup), "Target Face", `${setup.target}cm`, "Matrix", setup.matrix]);
-      if (setup.fixedArcher?.version === 1) rows.push(["Team", setup.fixedArcher.teamName, "Team Score", fixedTeamTotal(h)]);
+      fixedTeams.forEach(team => rows.push(["Team", team.name, "Team Score", team.total, "Rank", team.rank]));
       rows.push(["Format", `${setup.arrows}A × ${setup.ends}E × ${setup.rounds}R`]);
     }
     if (setup.lane && laneValues.length) rows.push(["Lane", laneValues.join(", ")]);
@@ -10398,6 +10399,7 @@ function exportSelectedExcel() {
 
     (h.archers || []).forEach((archer, archerIndex) => {
       const metrics = historyMetrics(archer, setup);
+      if (fixedTeams.length && archerIndex % 3 === 0) rows.push(["Team", fixedTeams[Math.floor(archerIndex/3)]?.name || ""]);
       rows.push([`${archerIndex + 1}. ${archer.name}`, `${metrics.total} pts`]);
       if (setup.lane && h.lanes?.[archer.name]) rows.push(["Lane", h.lanes[archer.name]]);
       if (setup.group && (h.groups?.[archer.name] || h.groups?.["__personal__"])) rows.push(["Group", h.groups?.[archer.name] || h.groups?.["__personal__"]]);
@@ -10415,7 +10417,7 @@ function exportSelectedExcel() {
           let distanceLabel = "";
           if (isGame) distanceLabel = `${setup.gameMinDistance || 5}~${setup.gameMaxDistance || 30}m`;
           else if (isMulti) distanceLabel = `${currentPracticeDistanceForSetup(setup, r+1, e+1)}m`;
-          else distanceLabel = setup.fixedArcher?.version === 1 ? `${archer.fixedDistance || setup.fixedArcher.distances[archerIndex]}m` : `${setup.distance}m`;
+          else distanceLabel = setup.fixedArcher?.version === 1 ? `${archer.fixedDistance || setup.fixedArcher.distances[archerIndex%3]}m` : `${setup.distance}m`;
           rows.push([r+1, distanceLabel, e+1, ...Array.from({length:maxArrows},(_,i)=>vals[i] || ""), endTotal, cumulative]);
         }
       }

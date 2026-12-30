@@ -29,7 +29,7 @@
     // Individual formats can be practised by one or multiple archers.
     if(!team(kind))next.mode=old.mode;
     if(old.mode!==next.mode){S.active=[];S.lanes={};S.groups={};}
-    else if(next.fixedArcher&&old.fixedArcher){next.fixedArcher.teamName=old.fixedArcher.teamName||'';if(Array.isArray(old.fixedArcher.names))next.fixedArcher.names=[...old.fixedArcher.names];}
+    else if(next.fixedArcher&&old.fixedArcher){next.fixedArcher.teamName=old.fixedArcher.teamName||'';next.fixedArcher.teamCount=old.fixedArcher.teamCount||1;if(Array.isArray(old.fixedArcher.teamNames))next.fixedArcher.teamNames=[...old.fixedArcher.teamNames];if(Array.isArray(old.fixedArcher.names))next.fixedArcher.names=[...old.fixedArcher.names];}
     S.setup=next;editingPreset=null;savePresetOpen=false;preserveNextScrollY=window.scrollY;setup();
   };
   window.chooseKmtkPreset=function(kind){
@@ -67,7 +67,7 @@
   const hr=historyRanking;historyRanking=function(h){const result=hr.apply(this,arguments);return h?.setup?.kmtkPreset?result.sort(kmtkCompare):result;};
   // First unfinished team End is the timer key, not the active archer.
   window.kmtkSharedTimerKey=function(s){
-    if(!s?.setup?.fixedArcher?.sharedTimer||s.archers?.length!==3)return null;
+    if(!s?.setup?.fixedArcher?.sharedTimer||!s.archers?.length||s.archers.length!==3*(Number(s.setup.fixedArcher.teamCount)||1))return null;
     for(let r=0;r<s.setup.rounds;r++)for(let e=0;e<s.setup.ends;e++)if(s.archers.some(a=>!a.locked?.[r]?.[e]))return s.id+':'+r+':'+e;
     return null;
   };

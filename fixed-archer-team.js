@@ -7,25 +7,51 @@
   const live=()=>fixed(S.session?.setup)&&fixed(S.setup);
   const int=(v,min,max)=>Number.isInteger(Number(v))&&Number(v)>=min&&Number(v)<=max;
   const distances=s=>s.fixedArcher.distances;
-  const dist=(s,a,i)=>Number(a?.fixedDistance||distances(s)[i]);
+  const dist=(s,a,i)=>Number(a?.fixedDistance||distances(s)[i%3]);
   const max=s=>Number(s.rounds)*Number(s.ends)*Number(s.arrows)*maxPointForMatrix(s.matrix)*3;
   const newConfig=()=>({version:1,teamName:'',distances:[30,40,50],time:120});
-  const slotNames=(f)=>Array.from({length:3},(_,i)=>String((Array.isArray(f.names)?f.names:S.active)[i]||'').trim());
+  const MAX_TEAMS=20;
+  const teamCount=f=>Math.max(1,Math.min(MAX_TEAMS,Math.floor(Number(f.teamCount)||1)));
+  const teamNames=f=>Array.from({length:teamCount(f)},(_,i)=>String(i===0?f.teamName||'':f.teamNames?.[i]||'').trim());
+  const slotNames=f=>Array.from({length:3*teamCount(f)},(_,i)=>String((Array.isArray(f.names)?f.names:S.active)[i]||'').trim());
+  const teamLabel=(f,i)=>teamNames(f)[i]||t('Team ','Pasukan ')+(i+1);
+  const teamInputId=i=>i===0?'fixedTeamName':'fixedTeamName'+i;
+  function setTeamNames(names){
+    const f=S.setup.fixedArcher;
+    f.teamNames=names;f.teamName=names[0]||'';
+  }
   const archerLabel=(i,d)=>t('Archer ','Pemanah ')+(i+1)+' ('+d+'m)';
   const canonicalName=n=>S.archers.find(a=>a.toLowerCase()===n.toLowerCase())||n;
   function setSlots(names){
     S.setup.fixedArcher.names=names;
-    S.active=names.filter(Boolean);
   }
   function updateNameIndicators(){
     const f=S.setup.fixedArcher,names=slotNames(f);
-    document.querySelectorAll('.fixed-team-slot-label').forEach((el,i)=>{el.textContent=archerLabel(i,f.distances[i]);});
-    document.querySelectorAll('.fixed-team-distance-label').forEach((el,i)=>{el.textContent=names[i]||t('Archer ','Pemanah ')+(i+1);});
+    document.querySelectorAll('.fixed-team-slot-label').forEach((el,i)=>{el.textContent=archerLabel(i%3,f.distances[i%3]);});
+    document.querySelectorAll('.fixed-team-distance-label').forEach((el,i)=>{el.textContent=(teamCount(f)===1&&names[i])||t('Archer ','Pemanah ')+(i+1);});
     document.querySelectorAll('#archerArea .chip').forEach(el=>{el.classList.toggle('active',S.active.includes(el.textContent.trim()));});
     const count=document.querySelector('#archerArea .teamrow b span');
     if(count)count.textContent=S.active.length+' '+t('ACTIVE','AKTIF');
   }
   const alertUser=m=>typeof scoreboardAlert==='function'?scoreboardAlert(m,'Scoreboard'):alert(m);
+  window.fixedSetTeamCount=function(delta){
+    if(!fixed(S.setup))return;
+    syncSetup();const f=S.setup.fixedArcher,old=teamCount(f),n=Math.max(1,Math.min(MAX_TEAMS,old+Number(delta)));
+    if(n===old)return;
+    const labels=teamNames(f),names=slotNames(f);
+    if(n<old&&(labels.slice(n).some(Boolean)||names.slice(n*3).some(Boolean))&&!confirm(t('Remove the last team and its entered names?','Buang pasukan terakhir dan nama yang telah dimasukkan?')))return;
+    f.teamCount=n;setTeamNames(Array.from({length:n},(_,i)=>labels[i]||''));setSlots(Array.from({length:n*3},(_,i)=>names[i]||''));
+    preserveNextScrollY=window.scrollY;setup();
+  };
+  window.fixedPickArcher=function(i,name){
+    if(!fixed(S.setup)||!name||!S.active.includes(name))return;
+    const el=document.getElementById('fixedArcherName'+i);
+    if(el){el.value=name;syncSetup();if(S.setup.lane||S.setup.group)toggleSetupLocationOption();}
+  };
+  function picker(i){
+    const options=S.active.map(n=>'<option value="'+esc(n)+'">'+esc(n)+'</option>').join('');
+    return '<div class="fixed-picker"><select aria-label="'+esc(t('Choose active archer','Pilih pemanah aktif'))+'" '+(!options?'disabled':'')+' onchange="fixedPickArcher('+i+',this.value);this.selectedIndex=0"><option value="" selected disabled>'+t('Select active archer','Pilih pemanah aktif')+'</option>'+options+'</select><span aria-hidden="true"></span></div>';
+  }
   const lockedCount=(a,s)=>Array.from({length:s.rounds},(_,r)=>Array.from({length:s.ends},(_,e)=>!!a.locked?.[r]?.[e]).filter(Boolean).length).reduce((x,y)=>x+y,0);
   function roundScore(a,s,r,submittedOnly){
     return Array.from({length:s.ends},(_,e)=>submittedOnly&&!a.locked?.[r]?.[e]?0:(a.scores?.[r]?.[e]||[]).reduce((sum,v)=>sum+scoreValue(v),0)).reduce((x,y)=>x+y,0);
@@ -47,19 +73,20 @@
     if(S.setup.mode!=='team'||S.setup.practiceType!=='target')return baseFormat();
     const option='<button type="button" class="distance-mode-btn '+(fixed(S.setup)?'active':'')+'" onclick="fixedTeamApply(false)">'+t('INDIVIDUAL DISTANCE PER ARCHER','JARAK INDIVIDU SETIAP PEMANAH')+'</button>';
     if(!fixed(S.setup))return baseFormat()+'<div class="distance-mode-row fixed-team-mode">'+option+'</div>';
-    const f=S.setup.fixedArcher,names=slotNames(f);
+    const f=S.setup.fixedArcher,names=slotNames(f),nTeams=teamCount(f),labels=teamNames(f);
     return '<div class="distance-mode-row"><button class="distance-mode-btn" onclick="setDistanceMode(\'single\')">'+t('SINGLE DISTANCE','SATU JARAK')+'</button><button class="distance-mode-btn" onclick="setDistanceMode(\'multiple\')">'+t('MULTIPLE DISTANCES','PELBAGAI JARAK')+'</button></div><div class="distance-mode-row fixed-team-mode">'+option+'</div>'+
-      '<div class="setup-field fixed-team-name"><label for="fixedTeamName">'+t('Team Name','Nama Pasukan')+'</label><input type="text" id="fixedTeamName" maxlength="80" value="'+esc(f.teamName)+'" placeholder="'+t('Enter team name','Masukkan nama pasukan')+'"></div>'+
-      '<div class="fixed-team-names">'+names.map((n,i)=>'<div class="setup-field"><label class="fixed-team-slot-label" for="fixedArcherName'+i+'">'+esc(archerLabel(i,f.distances[i]))+'</label><input type="text" id="fixedArcherName'+i+'" list="fixedTeamArcherList" maxlength="80" value="'+esc(n)+'" placeholder="'+t('Enter archer name','Masukkan nama pemanah')+'"></div>').join('')+'</div>'+
-      '<datalist id="fixedTeamArcherList">'+S.archers.map(n=>'<option value="'+esc(n)+'">').join('')+'</datalist>'+
-      '<div class="fixed-team-hint">'+t('Enter three different names, or select existing archers above. Each keeps their own distance for every round.','Masukkan tiga nama berlainan atau pilih pemanah sedia ada di atas. Setiap pemanah kekal pada jarak sendiri untuk semua pusingan.')+'</div>'+
-      '<div class="fixed-team-distances">'+f.distances.map((d,i)=>'<div class="setup-field"><label class="fixed-team-distance-label" for="fixedDistance'+i+'">'+esc(names[i]||t('Archer ','Pemanah ')+(i+1))+'</label><div class="input-unit"><input id="fixedDistance'+i+'" type="number" min="1" max="200" value="'+esc(d)+'"></div></div>').join('')+'</div>'+
+      '<div class="setup-field fixed-team-count"><label>'+t('Number of Teams','Bilangan Pasukan')+'</label><div class="fixed-count-control"><button type="button" aria-label="'+t('Remove team','Kurangkan pasukan')+'" onclick="fixedSetTeamCount(-1)" '+(nTeams===1?'disabled':'')+'>−</button><output>'+nTeams+'</output><button type="button" aria-label="'+t('Add team','Tambah pasukan')+'" onclick="fixedSetTeamCount(1)" '+(nTeams===MAX_TEAMS?'disabled':'')+'>+</button></div></div>'+
+      '<div class="fixed-team-roster">'+labels.map((label,j)=>'<div class="fixed-team-card">'+(nTeams>1?'<h3>'+t('Team ','Pasukan ')+(j+1)+'</h3>':'')+
+        '<div class="setup-field fixed-team-name"><label for="'+teamInputId(j)+'">'+t('Team Name','Nama Pasukan')+'</label><input type="text" id="'+teamInputId(j)+'" maxlength="80" value="'+esc(label)+'" placeholder="'+t('Enter team name','Masukkan nama pasukan')+'"></div>'+
+        '<div class="fixed-team-names">'+names.slice(j*3,j*3+3).map((name,i)=>{const k=j*3+i;return '<div class="setup-field"><label class="fixed-team-slot-label" for="fixedArcherName'+k+'">'+esc(archerLabel(i,f.distances[i]))+'</label><div class="fixed-archer-entry"><input type="text" id="fixedArcherName'+k+'" maxlength="80" value="'+esc(name)+'" placeholder="'+t('Enter archer name','Masukkan nama pemanah')+'">'+picker(k)+'</div></div>';}).join('')+'</div></div>').join('')+'</div>'+
+      '<div class="fixed-team-hint">'+t('Choose from Active Archers using the dropdown, or type a name. Each team needs three different archers.','Pilih daripada Pemanah Aktif menggunakan senarai juntai bawah, atau taip nama. Setiap pasukan memerlukan tiga pemanah berlainan.')+'</div>'+
+      '<div class="fixed-team-distances">'+f.distances.map((d,i)=>'<div class="setup-field"><label class="fixed-team-distance-label" for="fixedDistance'+i+'">'+esc((nTeams===1&&names[i])||t('Archer ','Pemanah ')+(i+1))+'</label><div class="input-unit"><input id="fixedDistance'+i+'" type="number" min="1" max="200" value="'+esc(d)+'"></div></div>').join('')+'</div>'+
       '<div class="setup-format-grid">'+numField(t('Target Face (cm)','Muka Sasaran (cm)'),'target',S.setup.target)+numField(t('Rounds','Pusingan'),'rounds',S.setup.rounds)+numField(t('Ends / Round','End / Pusingan'),'ends',S.setup.ends)+numField(t('Arrows / End','Anak Panah / End'),'arrows',S.setup.arrows)+numField((f.sharedTimer?t('Shared Team Time / End (sec)','Masa Bersama Pasukan / End (s)'):t('Time / End (sec)','Masa / End (s)')),'fixedTeamTime',f.time)+'</div>'+
       '<div class="multi-preview fixed-team-preview" id="fixedTeamPreview"></div>';
   };
   const baseSetup=setup;
   setup=function(){
-    if(fixed(S.setup)&&S.setup.mode==='team')setSlots(slotNames(S.setup.fixedArcher));
+    if(fixed(S.setup)&&S.setup.mode==='team'){setSlots(slotNames(S.setup.fixedArcher));setTeamNames(teamNames(S.setup.fixedArcher));}
     baseSetup();
     if(S.setup.mode==='team'&&S.setup.practiceType==='target')updatePreview();
   };
@@ -67,14 +94,15 @@
     const el=document.getElementById('fixedTeamPreview');
     if(!el||!fixed(S.setup))return;
     const s=S.setup,f=s.fixedArcher,seq=f.distances.map(d=>esc(d)+'m').join(' → ');
-    el.innerHTML='<b>'+t('FORMAT PREVIEW','PRATONTON FORMAT')+'</b><div>'+seq+' × '+esc(s.rounds)+'R</div><small>'+esc(s.arrows)+'A × '+esc(s.ends)+'E × '+esc(s.rounds)+'R • '+(3*s.arrows*s.ends*s.rounds)+' '+t('team arrows','anak panah pasukan')+' • '+t('Max team score','Mata maksimum pasukan')+': '+max(s)+'</small>';
+    const html='<b>'+t('FORMAT PREVIEW','PRATONTON FORMAT')+'</b><div>'+seq+' × '+esc(s.rounds)+'R</div><small>'+teamCount(f)+' '+t('team(s)','pasukan')+' • '+(3*teamCount(f))+' '+t('archers','pemanah')+'<br>'+esc(s.arrows)+'A × '+esc(s.ends)+'E × '+esc(s.rounds)+'R • '+(3*s.arrows*s.ends*s.rounds)+' '+t('arrows/team','anak panah/pasukan')+' • '+t('Max team score','Mata maksimum pasukan')+': '+max(s)+'</small>';
+    if(el.innerHTML!==html)el.innerHTML=html;
   }
   const baseSync=syncSetup;
   syncSetup=function(){
     const out=baseSync.apply(this,arguments);
     if(fixed(S.setup)&&document.getElementById('fixedTeamName')){
       const f=S.setup.fixedArcher;
-      f.teamName=document.getElementById('fixedTeamName').value.trim();
+      setTeamNames(teamNames(f).map((n,i)=>document.getElementById(teamInputId(i))?.value.trim()??n));
       const names=slotNames(f).map((n,i)=>document.getElementById('fixedArcherName'+i)?.value.trim()??n);
       setSlots(names);
       f.distances=f.distances.map((d,i)=>Number(document.getElementById('fixedDistance'+i)?.value??d));
@@ -86,7 +114,7 @@
     return out;
   };
   document.addEventListener('input',e=>{
-    if(fixed(S.setup)&&e.target.id?.startsWith('fixedArcherName'))syncSetup();
+    if(fixed(S.setup)&&(e.target.id?.startsWith('fixedArcherName')||e.target.id?.startsWith('fixedTeamName')))syncSetup();
   });
   document.addEventListener('change',e=>{
     if(fixed(S.setup)&&document.getElementById('fixedTeamPreview')&&e.target.closest('.setup-page')){
@@ -95,15 +123,21 @@
     }
   });
   document.addEventListener('click',e=>{if(e.target.closest('.matrix-btn')&&fixed(S.setup))queueMicrotask(updatePreview);});
+  // The active archer list is a candidate pool, independent of the assigned slots.
+  // Retain the existing tap-to-fill shortcut, but allow more active candidates than slots.
   function selectSlot(name,toggle){
-    const names=slotNames(S.setup.fixedArcher),i=names.findIndex(n=>n.toLowerCase()===name.toLowerCase());
-    if(i>=0){if(toggle)names[i]='';else{preserveNextScrollY=window.scrollY;setup();return;}}
-    else{
-      const empty=names.indexOf('');
-      if(empty<0)return alertUser(t('All three archer slots are filled. Edit a name or deselect an archer first.','Ketiga-tiga kotak pemanah telah diisi. Ubah nama atau nyahpilih seorang pemanah dahulu.'));
-      names[empty]=name;
+    const names=slotNames(S.setup.fixedArcher),wasActive=S.active.includes(name);
+    if(wasActive&&toggle){
+      S.active=S.active.filter(n=>n!==name);
+      setSlots(names.map(n=>n.toLowerCase()===name.toLowerCase()?'':n));
+    }else{
+      if(!wasActive)S.active.push(name);
+      if(!names.some(n=>n.toLowerCase()===name.toLowerCase())){
+        const empty=names.indexOf('');if(empty>=0)names[empty]=name;
+      }
+      setSlots(names);
     }
-    setSlots(names);preserveNextScrollY=window.scrollY;setup();
+    preserveNextScrollY=window.scrollY;setup();
   }
   const baseToggle=toggleArcher;toggleArcher=function(name){
     if(!fixed(S.setup))return baseToggle.apply(this,arguments);
@@ -112,9 +146,12 @@
   const baseAdd=addArcher;addArcher=function(){
     if(!fixed(S.setup))return baseAdd.apply(this,arguments);
     syncSetup();const name=canonicalName(document.getElementById('newArcher')?.value.trim()||'');if(!name)return;
-    if(slotNames(S.setup.fixedArcher).every(Boolean)&&!S.active.some(n=>n.toLowerCase()===name.toLowerCase()))return selectSlot(name,false);
     registerArcher(name);selectSlot(name,false);
   };
+  // Lane/group inputs follow the actual assigned names, not unassigned dropdown candidates.
+  function withAssigned(fn,args){if(!fixed(S.setup))return fn.apply(null,args);const pool=S.active;S.active=slotNames(S.setup.fixedArcher).filter(Boolean);try{return fn.apply(null,args);}finally{S.active=pool;}}
+  const baseLane=laneHTML;laneHTML=function(){return withAssigned(baseLane,arguments);};
+  const baseGroup=groupHTML;groupHTML=function(){return withAssigned(baseGroup,arguments);};
   const baseDeleteArchers=deleteArchers;deleteArchers=function(){
     if(!fixed(S.setup))return baseDeleteArchers.apply(this,arguments);
     const before=[...S.archers],result=baseDeleteArchers.apply(this,arguments);
@@ -134,18 +171,25 @@
     syncSetup();const s=S.setup,f=s.fixedArcher;
     if(getUnfinished()?.session)return alertUser(t('Resume or discard the unfinished session first.','Sambung atau batalkan sesi belum selesai dahulu.'));
     const names=slotNames(f).map(canonicalName);
-    if(s.mode!=='team'||s.practiceType!=='target'||names.some(n=>!n)||new Set(names.map(n=>n.toLowerCase())).size!==3)return alertUser(t('Enter exactly 3 different archer names.','Masukkan tepat 3 nama pemanah berlainan.'));
-    if(!f.teamName)return alertUser(t('Enter Team Name.','Masukkan Nama Pasukan.'));
+    const labels=teamNames(f),nTeams=teamCount(f);
+    if(s.mode!=='team'||s.practiceType!=='target'||names.some(n=>!n)||new Set(names.map(n=>n.toLowerCase())).size!==names.length)return alertUser(t('Enter three distinct archers for each team. The same name cannot be used twice.','Masukkan tiga pemanah berlainan bagi setiap pasukan. Nama yang sama tidak boleh digunakan dua kali.'));
+    if(labels.some(n=>!n)||new Set(labels.map(n=>n.toLowerCase())).size!==nTeams)return alertUser(t('Enter a different name for each team.','Masukkan nama berlainan bagi setiap pasukan.'));
     if(!f.distances.every(d=>int(d,1,200))||!int(f.time,1,3600)||!int(s.rounds,1,30)||!int(s.ends,1,30)||!int(s.arrows,1,30)||!int(s.target,1,300))return alertUser(t('Check distances, format and time values.','Semak nilai jarak, format dan masa.'));
     if(!matrices()[s.matrix]?.length)return alertUser(t('Select a valid scoring matrix.','Pilih matriks pemarkahan yang sah.'));
-    setSlots(names);
+    const pool=[...S.active],previous=S.session;
+    slotNames(f).forEach((old,i)=>{if(old!==names[i]){if(S.lanes[old]!==undefined)S.lanes[names[i]]=S.lanes[old];if(S.groups[old]!==undefined)S.groups[names[i]]=S.groups[old];}});
+    setSlots(names);setTeamNames(labels);S.active=[...names];
     names.forEach(registerArcher);
     // Keep the entered slot order even when the standard starter synchronizes the form again.
     names.forEach((name,i)=>{const el=document.getElementById('fixedArcherName'+i);if(el)el.value=name;});
     s.distance=f.distances[0];
     if(s.timer){S.timer.shoot=f.time;put('as_timer',S.timer);}
     await baseStart.apply(this,arguments);
-    if(live()&&S.session.archers.length===3){S.session.title=f.teamName+' – '+t('Team Results','Keputusan Pasukan');S.session.archers.forEach((a,i)=>a.fixedDistance=f.distances[i]);saveUnfinished();scoring();}
+    if(live()&&S.session!==previous&&S.session.archers.length===names.length){
+      S.session.title=nTeams===1?f.teamName+' – '+t('Team Results','Keputusan Pasukan'):nTeams+' '+t('Teams – Team Results','Pasukan – Keputusan Pasukan');
+      S.session.archers.forEach((a,i)=>{a.fixedDistance=f.distances[i%3];a.fixedTeamIndex=Math.floor(i/3);});
+      saveUnfinished();scoring();
+    }else S.active=pool;
   };
   const baseCurrent=currentPracticeDistance;
   currentPracticeDistance=function(){return live()?dist(S.setup,activeArcher(),S.session.idx):baseCurrent.apply(this,arguments);};
@@ -157,27 +201,100 @@
       const r=currentRoundNo(),e=currentEndNo(),i=S.session.idx;
       for(let prev=1;prev<r;prev++)if(!allArchersRoundComplete(prev))return alertUser(t('Complete previous rounds first.','Lengkapkan pusingan sebelumnya.'));
       for(let prev=1;prev<e;prev++)if(S.session.archers.some(a=>!endLocked(a,r,prev)))return alertUser(t('Complete previous ends first.','Lengkapkan End sebelumnya.'));
-      if(S.session.archers.slice(0,i).some(a=>!endLocked(a,r,e)))return alertUser(t('Follow the shooting sequence shown in the setup.','Ikuti urutan panahan dalam tetapan.'));
+      if(S.session.archers.slice(Math.floor(i/3)*3,i).some(a=>!endLocked(a,r,e)))return alertUser(t('Follow the shooting sequence shown in the setup.','Ikuti urutan panahan dalam tetapan.'));
     }
     return baseSubmit.apply(this,arguments);
   };
-  const baseTabs=archerTabs;archerTabs=function(){if(!live())return baseTabs();return '<div class="archer-tabs compact-archer-tabs">'+S.session.archers.map((a,i)=>'<button class="archer-tab '+(i===S.session.idx?'active':'')+'" onclick="selectArcher('+i+')"><span>'+esc(a.name)+' · '+dist(S.setup,a,i)+'m</span></button>').join('')+'</div>';};
+  // Advance within the same End across teams, then advance the End only after all teams submit.
+  const baseMove=moveAfterSubmit;moveAfterSubmit=function(){
+    if(!live()||teamCount(S.setup.fixedArcher)===1)return baseMove.apply(this,arguments);
+    const r=currentRoundNo(),e=currentEndNo(),idx=S.session.idx,as=S.session.archers;
+    as[idx].r=r;as[idx].e=nextSequentialEndForArcher(as[idx],r)||endsForRound(r);
+    for(let offset=1;offset<=as.length;offset++){
+      const i=(idx+offset)%as.length;
+      if(!endLocked(as[i],r,e)){S.session.idx=i;as[i].r=r;as[i].e=e;S.session.currentRound=r;S.session.currentEnd=e;saveUnfinished();scoring();return;}
+    }
+    const next=findNextOpenScoringPosition(r);
+    if(next){
+      S.session.idx=next.idx;as[next.idx].r=r;as[next.idx].e=next.end;S.session.currentRound=r;S.session.currentEnd=next.end;
+    }else{S.session.currentEnd=endsForRound(r);}
+    saveUnfinished();scoring();
+  };
+  function fixedScoringEnd(r){return findNextOpenScoringPosition(r)?.end||endsForRound(r);}
+  window.fixedSelectArcher=function(i){
+    if(!live()||teamCount(S.setup.fixedArcher)===1)return selectArcher(i);
+    if(!S.session.archers[i])return;
+    if(editMode&&editDirty&&!confirm(t('Discard unsaved edits?','Buang perubahan yang belum disimpan?')))return;
+    const r=currentRoundNo(),e=fixedScoringEnd(r);
+    editMode=false;editDirty=false;editEnd=null;selectedScoreCell=null;
+    S.session.idx=i;S.session.currentRound=r;S.session.currentEnd=e;
+    saveUnfinished();scoring();
+  };
+  window.fixedSelectTeam=function(index){
+    if(!live())return;
+    const first=Number(index)*3;
+    if(!S.session.archers[first])return;
+    const r=currentRoundNo(),e=fixedScoringEnd(r);
+    const available=S.session.archers.slice(first,first+3).findIndex(a=>!endLocked(a,r,e));
+    fixedSelectArcher(first+(available<0?0:available));
+  };
+  const baseTabs=archerTabs;archerTabs=function(){
+    if(!live())return baseTabs();
+    const f=S.setup.fixedArcher,j=Math.floor(S.session.idx/3),first=j*3,as=S.session.archers.slice(first,first+3);
+    const group=teamCount(f)>1?'<div class="fixed-scoring-team"><label for="fixedScoringTeam">'+t('Team','Pasukan')+'</label><select id="fixedScoringTeam" onchange="fixedSelectTeam(this.value);this.value=Math.floor(S.session.idx/3)">'+teamNames(f).map((name,i)=>'<option value="'+i+'" '+(i===j?'selected':'')+'>'+esc(name||teamLabel(f,i))+'</option>').join('')+'</select></div>':'';
+    return group+'<div class="archer-tabs compact-archer-tabs">'+as.map((a,i)=>'<button class="archer-tab '+(first+i===S.session.idx?'active':'')+'" onclick="fixedSelectArcher('+(first+i)+')"><span>'+esc(a.name)+' · '+dist(S.setup,a,first+i)+'m</span></button>').join('')+'</div>';
+  };
   const baseNav=bottomNavHTML;bottomNavHTML=function(){if(!live())return baseNav();return '<nav class="score-bottom-nav compact-bottom-nav fixed-team-nav"><button onclick="showExitDialog()"><span class="nav-icon nav-back">‹</span><small>'+t('Back','Kembali')+'</small></button><button onclick="summary()"><span class="nav-icon nav-emoji">📊</span><small>'+t('Team Summary','Ringkasan Pasukan')+'</small></button></nav>';};
-  function table(h,liveMode){
-    const s=h.setup,as=h.archers,total=teamTotal(h,true),maximum=max(s),shared=s.fixedArcher.sharedTimer&&s.rounds===1;
+  function teamResults(h){
+    const s=h.setup,f=s.fixedArcher;
+    const data=teamNames(f).map((name,i)=>{
+      const archers=h.archers.slice(i*3,i*3+3);
+      const total=teamTotal({setup:s,archers});
+      const count=value=>archers.reduce((n,a)=>n+(a.scores||[]).reduce((sum,r,ri)=>sum+r.reduce((x,e,ei)=>x+(a.locked?.[ri]?.[ei]?e.filter(v=>String(v)===value).length:0),0),0),0);
+      return {name:name||teamLabel(f,i),index:i,archers,total,maximum:max(s),five:count('5'),four:count('4')};
+    });
+    const compare=(a,b)=>b.total-a.total||(s.kmtkPreset?(b.five-a.five||b.four-a.four):0);
+    const ranked=[...data].sort(compare);
+    ranked.forEach((x,i)=>x.rank=i&&compare(x,ranked[i-1])===0?ranked[i-1].rank:i+1);
+    return data;
+  }
+  window.fixedTeamResults=teamResults;
+  window.fixedTeamHistoryText=h=>{const ts=teamResults(h);return ts.length===1?ts[0].name+' • '+ts[0].total+' pts':ts.length+' '+t('teams','pasukan')+' • '+t('Top score','Mata tertinggi')+': '+Math.max(...ts.map(x=>x.total))+' pts';};
+  function rankTable(h){
+    const ts=teamResults(h);if(ts.length===1)return '';
+    return '<div class="responsive-scroll"><table class="summary-table fixed-team-table fixed-team-ranking"><thead><tr><th>'+t('Rank','Kedudukan')+'</th><th>'+t('Team','Pasukan')+'</th><th>'+t('Total','Jumlah')+'</th></tr></thead><tbody>'+[...ts].sort((a,b)=>a.rank-b.rank).map(x=>'<tr><td>'+x.rank+'</td><td>'+esc(x.name)+'</td><td>'+x.total+' / '+x.maximum+'</td></tr>').join('')+'</tbody></table></div>';
+  }
+  function table(h,liveMode,team){
+    const s=h.setup,as=team.archers,total=team.total,maximum=team.maximum,shared=s.fixedArcher.sharedTimer&&s.rounds===1;
     return '<div class="responsive-scroll"><table class="summary-table fixed-team-table"><thead><tr><th>'+(shared?'End':t('Round','Pusingan'))+'</th>'+as.map((a,i)=>'<th>'+esc(a.name)+'<br>'+dist(s,a,i)+'m</th>').join('')+'<th>'+t('Total','Jumlah')+'</th></tr></thead><tbody>'+
       Array.from({length:shared?s.ends:s.rounds},(_,r)=>{const vals=as.map(a=>shared?(a.locked?.[0]?.[r]?(a.scores?.[0]?.[r]||[]).reduce((x,y)=>x+scoreValue(y),0):0):roundScore(a,s,r,true));return '<tr><td>'+(r+1)+'</td>'+as.map((a,i)=>'<td>'+(liveMode&&!(shared?a.locked?.[0]?.[r]:a.locked?.[r]?.some(Boolean))?'—':vals[i])+'</td>').join('')+'<td>'+vals.reduce((x,y)=>x+y,0)+'</td></tr>';}).join('')+
       '<tr><th>'+t('Total','Jumlah')+'</th>'+as.map(a=>'<th>'+Array.from({length:s.rounds},(_,r)=>roundScore(a,s,r,true)).reduce((x,y)=>x+y,0)+'</th>').join('')+'<th>'+total+'</th></tr></tbody></table></div><div class="fixed-team-total"><strong>'+t('TEAM SCORE','MATA PASUKAN')+' '+total+' / '+maximum+'</strong><span>'+((total/maximum)*100).toFixed(1)+'% • '+as.reduce((sum,a)=>sum+lockedCount(a,s),0)+'/'+(3*s.rounds*s.ends)+' '+t('ends submitted','end dihantar')+'</span></div>';
   }
-  const baseSummary=summary;summary=function(){if(!live())return baseSummary();const h=S.session;page(head(t('TEAM SUMMARY','RINGKASAN PASUKAN'))+'<section class="card"><h2>'+esc(h.setup.fixedArcher.teamName)+'</h2><p>'+window.fixedTeamPresetText(h.setup)+'</p>'+table(h,true)+'</section><button class="btn primary full" onclick="scoring()">'+t('BACK TO SCORING','KEMBALI KE PEMARKAHAN')+'</button>','summary');};
+  function teamSections(h,liveMode,details){
+    return teamResults(h).map(team=>'<section class="card fixed-team-result"><h2>'+esc(team.name)+'</h2>'+table(h,liveMode,team)+(details?team.archers.map((a,i)=>'<h3>'+esc(a.name)+' · '+dist(h.setup,a,i)+'m</h3>'+arrowDetails(a,h.setup)).join(''):'')+'</section>').join('');
+  }
+  const baseSummary=summary;summary=function(){
+    if(!live())return baseSummary();
+    const h=S.session;page(head(t('TEAM SUMMARY','RINGKASAN PASUKAN'))+'<section class="card"><p>'+esc(window.fixedTeamPresetText(h.setup))+'</p>'+rankTable(h)+'</section>'+teamSections(h,true,false)+'<button class="btn primary full" onclick="scoring()">'+t('BACK TO SCORING','KEMBALI KE PEMARKAHAN')+'</button>','summary');
+  };
   const baseDetail=detailedResult;detailedResult=function(index,origin=null){
     const h=S.history[index];if(!fixed(h?.setup))return baseDetail(index,origin);
     if(origin)detailedResultOrigin=origin;viewHistoryIndex=index;
     const dt=shortDateTime(h.completedAt||h.date),s=h.setup;
-    page('<div class="result-page"><div class="top result-top"><h1>'+t('TEAM RESULTS','KEPUTUSAN PASUKAN')+'</h1><button class="btn soft" onclick="backFromDetailedResults()">‹ '+t('Back','Kembali')+'</button></div><section class="card fixed-team-print"><h2>'+esc(s.fixedArcher.teamName)+'</h2><p>'+esc(dt.date+' • '+dt.day+' • '+dt.time)+'</p><p>'+esc(window.fixedTeamPresetText(s))+'</p>'+table(h,false)+h.archers.map((a,i)=>'<h3>'+esc(a.name)+' · '+dist(s,a,i)+'m</h3>'+arrowDetails(a,s)).join('')+'<p>App: Scoreboard</p></section><div class="fixed-team-actions"><button class="btn primary full" onclick="fixedTeamShare('+index+')">WhatsApp</button><button class="btn soft full" onclick="fixedTeamPrint('+index+')">'+t('Save as PDF','Simpan sebagai PDF')+'</button></div></div>','detail');
+    page('<div class="result-page"><div class="top result-top"><h1>'+t('TEAM RESULTS','KEPUTUSAN PASUKAN')+'</h1><button class="btn soft" onclick="backFromDetailedResults()">‹ '+t('Back','Kembali')+'</button></div><section class="card fixed-team-print"><p>'+esc(dt.date+' • '+dt.day+' • '+dt.time)+'</p><p>'+esc(window.fixedTeamPresetText(s))+'</p>'+rankTable(h)+'</section>'+teamSections(h,false,true)+'<p>App: Scoreboard</p><div class="fixed-team-actions"><button class="btn primary full" onclick="fixedTeamShare('+index+')">WhatsApp</button><button class="btn soft full" onclick="fixedTeamPrint('+index+')">'+t('Save as PDF','Simpan sebagai PDF')+'</button></div></div>','detail');
   };
   function arrowDetails(a,s){return '<div class="responsive-scroll"><table class="summary-table fixed-team-table"><thead><tr><th>R / E</th>'+Array.from({length:s.arrows},(_,i)=>'<th>A'+(i+1)+'</th>').join('')+'<th>'+t('Total','Jumlah')+'</th></tr></thead><tbody>'+Array.from({length:s.rounds},(_,r)=>Array.from({length:s.ends},(_,e)=>{const v=a.scores?.[r]?.[e]||[];return '<tr><td>'+(r+1)+' / '+(e+1)+'</td>'+Array.from({length:s.arrows},(_,i)=>'<td>'+esc(v[i]||'—')+'</td>').join('')+'<td>'+v.reduce((x,y)=>x+scoreValue(y),0)+'</td></tr>';}).join('')).join('')+'</tbody></table></div>';}
-  window.fixedTeamShare=i=>{const h=S.history[i];if(!fixed(h?.setup))return;const s=h.setup,dt=shortDateTime(h.completedAt||h.date);const body=['🎯 *'+t('Archery Team Results','Keputusan Memanah Berpasukan')+'*','*'+s.fixedArcher.teamName+'*',dt.date+' | '+window.fixedTeamPresetText(s),...h.archers.map((a,i)=>a.name+' ('+dist(s,a,i)+'m): '+Array.from({length:s.rounds},(_,r)=>roundScore(a,s,r,true)).reduce((x,y)=>x+y,0)+' pts'),'Team score: '+teamTotal(h)+'/'+max(s),'App: Scoreboard'].join('\n');window.open('https://wa.me/?text='+encodeURIComponent(body),'_blank');};
-  window.fixedTeamPrint=i=>{const h=S.history[i];if(!fixed(h?.setup))return;const w=window.open('','_blank');if(!w)return alertUser(t('Allow pop-ups to print.','Benarkan pop-up untuk mencetak.'));const s=h.setup;w.document.write('<!doctype html><html><head><title>'+esc(s.fixedArcher.teamName)+'</title><style>@page{size:A4 landscape;margin:12mm}body{font:14px Arial;color:#111}h1,h2{text-align:center}table{width:100%;border-collapse:collapse;margin:8px 0 18px}td,th{border:1px solid #777;padding:5px;text-align:center}h3{break-after:avoid}tr{break-inside:avoid}.fixed-team-total{font-size:18px;display:flex;justify-content:space-between}</style></head><body><h1>'+esc(s.fixedArcher.teamName)+'</h1><p>'+esc(window.fixedTeamPresetText(s))+'</p>'+table(h,false)+h.archers.map((a,j)=>'<h3>'+esc(a.name)+' · '+dist(s,a,j)+'m</h3>'+arrowDetails(a,s)).join('')+'<p>App: Scoreboard</p></body></html>');w.document.close();w.focus();setTimeout(()=>w.print(),150);};
-  const style=document.createElement('style');style.textContent='.setup-page .fixed-team-mode{grid-template-columns:1fr;margin:8px 0 14px}.setup-page .fixed-team-mode .distance-mode-btn{width:100%;white-space:normal!important}.fixed-team-name{display:block;margin:8px 0 12px}.fixed-team-names{display:grid;gap:10px}.setup-page .fixed-team-name input,.setup-page .fixed-team-names input{width:100%;border:1px solid #cbd5e1!important;border-radius:12px!important;box-shadow:none!important;padding:8px 12px;font-size:1rem;font-weight:500}.setup-page .fixed-team-name input:focus,.setup-page .fixed-team-names input:focus{outline:2px solid #0d6efd;outline-offset:1px}.fixed-team-hint{font-size:.86rem;margin:10px 0}.fixed-team-distances{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}.fixed-team-distances label{overflow-wrap:anywhere}.fixed-team-preview{margin-top:12px}.fixed-team-nav{grid-template-columns:1fr 1fr!important}.fixed-team-table th,.fixed-team-table td{padding:7px 5px;text-align:center;white-space:normal}.fixed-team-total{display:flex;flex-direction:column;align-items:center;gap:5px;margin:16px 0}.fixed-team-total strong{font-size:1.25rem}.fixed-team-actions{display:grid;gap:8px;margin-top:12px}#fixedTaamPreset{margin:8px 0}';document.head.appendChild(style);
+  window.fixedTeamShare=i=>{
+    const h=S.history[i];if(!fixed(h?.setup))return;
+    const s=h.setup,dt=shortDateTime(h.completedAt||h.date),teams=teamResults(h);
+    const body=['🎯 *'+t('Archery Team Results','Keputusan Memanah Berpasukan')+'*',dt.date+' | '+window.fixedTeamPresetText(s),...teams.sort((a,b)=>a.rank-b.rank).flatMap(team=>['', '*'+(teams.length>1?team.rank+'. ':'')+team.name+'*',...team.archers.map((a,j)=>a.name+' ('+dist(s,a,j)+'m): '+Array.from({length:s.rounds},(_,r)=>roundScore(a,s,r,true)).reduce((x,y)=>x+y,0)+' pts'),t('Team score','Mata pasukan')+': '+team.total+'/'+team.maximum]),'App: Scoreboard'].join('\n');
+    window.open('https://wa.me/?text='+encodeURIComponent(body),'_blank');
+  };
+  window.fixedTeamPrint=i=>{
+    const h=S.history[i];if(!fixed(h?.setup))return;
+    const w=window.open('','_blank');if(!w)return alertUser(t('Allow pop-ups to print.','Benarkan pop-up untuk mencetak.'));
+    const s=h.setup,dt=shortDateTime(h.completedAt||h.date);
+    w.document.write('<!doctype html><html><head><title>'+esc(t('Team Results','Keputusan Pasukan'))+'</title><style>@page{size:A4 landscape;margin:12mm}body{font:14px Arial;color:#111}h1,h2{text-align:center}table{width:100%;border-collapse:collapse;margin:8px 0 18px}td,th{border:1px solid #777;padding:5px;text-align:center}h3,h2{break-after:avoid}tr{break-inside:avoid}.fixed-team-total{font-size:18px;display:flex;justify-content:space-between}</style></head><body><h1>'+t('TEAM RESULTS','KEPUTUSAN PASUKAN')+'</h1><p>'+esc(dt.date+' • '+window.fixedTeamPresetText(s))+'</p>'+rankTable(h)+teamSections(h,false,true)+'<p>App: Scoreboard</p></body></html>');w.document.close();w.focus();setTimeout(()=>w.print(),150);
+  };
+  const style=document.createElement('style');style.textContent='.fixed-team-count{margin:0 0 14px}.fixed-count-control{display:grid;grid-template-columns:52px 1fr 52px;align-items:center;border:1px solid #cbd5e1;border-radius:12px;overflow:hidden;min-height:48px}.fixed-count-control button{height:48px;border:0;background:#e7eef6;color:#0b2f5b;font-size:1.4rem;font-weight:850}.fixed-count-control button:disabled{opacity:.4}.fixed-count-control output{text-align:center;font-size:1.1rem;font-weight:800}.fixed-team-roster{display:grid;gap:14px}.fixed-team-roster:has(.fixed-team-card:nth-child(2)) .fixed-team-card{border:1px solid var(--line,#cbd5e1);border-radius:12px;padding:12px}.fixed-team-card h3{margin:0 0 10px;color:var(--navy);font-size:1rem}.fixed-archer-entry{position:relative;width:100%}.setup-page .fixed-archer-entry input{padding-right:50px!important}.fixed-picker{position:absolute;right:1px;top:1px;bottom:1px;width:44px;border-left:1px solid #cbd5e1}.setup-page .fixed-picker select{position:absolute;inset:0;width:100%;height:100%!important;min-height:0!important;margin:0!important;border:0!important;border-radius:0 11px 11px 0!important;padding:0!important;appearance:none;background:transparent!important;color:transparent!important;box-shadow:none!important;cursor:pointer}.fixed-picker select option{color:#102f50;background:#fff}.fixed-picker span{position:absolute;pointer-events:none;width:9px;height:9px;border:solid #0b2f5b;border-width:0 2px 2px 0;transform:rotate(45deg);left:17px;top:calc(50% - 6px)}body.dark .fixed-picker span{border-color:#f8fafc}.fixed-picker:has(select:disabled){opacity:.4}.fixed-scoring-team{display:flex;align-items:center;gap:8px;padding:5px 8px;background:var(--card,#fff);flex:0 0 auto}.fixed-scoring-team label{font-size:.8rem;font-weight:800}.fixed-scoring-team select{flex:1;min-width:0;min-height:32px;padding:4px 8px;border:1px solid var(--line,#cbd5e1);border-radius:8px;font-size:.85rem;font-weight:750}.fixed-team-ranking{margin:10px 0}.fixed-team-result{margin-top:12px}.setup-page .fixed-team-mode{grid-template-columns:1fr;margin:8px 0 14px}.setup-page .fixed-team-mode .distance-mode-btn{width:100%;white-space:normal!important}.fixed-team-name{display:block;margin:8px 0 12px}.fixed-team-names{display:grid;gap:10px}.setup-page .fixed-team-name input,.setup-page .fixed-team-names input{width:100%;border:1px solid #cbd5e1!important;border-radius:12px!important;box-shadow:none!important;padding:8px 12px;font-size:1rem;font-weight:500}.setup-page .fixed-team-name input:focus,.setup-page .fixed-team-names input:focus{outline:2px solid #0d6efd;outline-offset:1px}.fixed-team-hint{font-size:.86rem;margin:10px 0}.fixed-team-distances{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}.fixed-team-distances label{overflow-wrap:anywhere}.fixed-team-preview{margin-top:12px}.fixed-team-nav{grid-template-columns:1fr 1fr!important}.fixed-team-table th,.fixed-team-table td{padding:7px 5px;text-align:center;white-space:normal}.fixed-team-total{display:flex;flex-direction:column;align-items:center;gap:5px;margin:16px 0}.fixed-team-total strong{font-size:1.25rem}.fixed-team-actions{display:grid;gap:8px;margin-top:12px}#fixedTaamPreset{margin:8px 0}';document.head.appendChild(style);
 })();

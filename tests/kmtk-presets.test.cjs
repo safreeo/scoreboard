@@ -68,6 +68,86 @@ const call=fn=>fn({preventDefault(){},stopPropagation(){}});
  assert.equal(run("S.setup.fixedArcher.names.join(',')"),'Ali,,Chong');
  run("toggleArcher('Daud')");assert.equal(run("S.setup.fixedArcher.names.join(',')"),'Ali,Daud,Chong');
  console.log('PASS individual practice-mode retention, direct names, duplicate validation, distance labels and archer selection');
+ // Multiple teams: active candidate pool, visible picker, manual names and preserved roster.
+ run("S.session=null;clearUnfinished();S.setup={...DEFAULT_SETUP,mode:'team'};S.archers=['A1','A2','A3','B1','B2','B3','C1','C2','C3','Reserve','Inactive'];S.active=S.archers.slice(0,10);applyKmtkPreset('adultTeam')");
+ assert(run("formatFieldsHTML().includes('Number of Teams')"));
+ run("fixedSetTeamCount(1);fixedSetTeamCount(1)");
+ assert.equal(run("S.setup.fixedArcher.teamCount"),3);
+ assert.equal(run("S.active.length"),10);
+ const rosterHTML=run("formatFieldsHTML()");
+ assert.equal((rosterHTML.match(/class="fixed-picker"/g)||[]).length,9);
+ assert(rosterHTML.includes('<option value="Reserve">Reserve</option>'));
+ assert(!rosterHTML.includes('<option value="Inactive">Inactive</option>'));
+ assert(rosterHTML.includes('id="fixedTeamName2"')&&rosterHTML.includes('id="fixedArcherName8"'));
+ for(let i=0;i<3;i++)elements.set(i?'fixedTeamName'+i:'fixedTeamName',{value:['Alpha','Bravo','Charlie'][i]});
+ const names=['A1','A2','A3','B1','B2','B3','C1','C2','C3'];
+ for(let i=0;i<9;i++)elements.set('fixedArcherName'+i,{value:names[i]});
+ run("fixedPickArcher(8,'Reserve')");assert.equal(elements.get('fixedArcherName8').value,'Reserve');
+ run("fixedPickArcher(8,'Inactive')");assert.equal(elements.get('fixedArcherName8').value,'Reserve');
+ elements.get('fixedArcherName8').value='Manual C3';
+ elements.get('fixedTeamName2').value='alpha';
+ await run("startSession()");assert.equal(run("S.session"),null);
+ elements.get('fixedTeamName2').value='Charlie';
+ elements.get('fixedArcherName8').value='a1';await run("startSession()");assert.equal(run("S.session"),null);
+ elements.get('fixedArcherName8').value='Manual C3';
+ await run("startSession()");assert.equal(run("S.session.archers.length"),9);
+ assert.equal(run("S.session.archers.map(a=>a.fixedDistance).join(',')"),'30,40,50,30,40,50,30,40,50');
+ assert.equal(run("S.session.archers[8].name"),'Manual C3');assert(run("S.archers.includes('Manual C3')"));
+ for(let i=0;i<3;i++)elements.delete(i?'fixedTeamName'+i:'fixedTeamName');
+ for(let i=0;i<9;i++)elements.delete('fixedArcherName'+i);
+ // Team 3 may record first; within each team maintain Archer 1 -> 2 -> 3; round waits for all teams.
+ run("fixedSelectTeam(2)");assert.equal(run("S.session.idx"),6);
+ assert(run("archerTabs().includes('Charlie')&&archerTabs().includes('Manual C3')&&!archerTabs().includes('A1 ·')"));
+ run("fixedSelectArcher(7);getEnd(activeArcher(),1,1).fill('3');submitCurrentEnd()");
+ assert(!run("endLocked(activeArcher(),1,1)"));
+ run("fixedSelectTeam(2)");
+ for(let i=0;i<9;i++){
+  const ix=run("S.session.idx");
+  assert.equal(ix,(i+6)%9);
+  run("getEnd(activeArcher(),1,1).fill(String(5-Math.floor(S.session.idx/3)));submitCurrentEnd()");
+ }
+ assert(run("allArchersRoundComplete(1)"));
+ // Recover an actual unfinished multi-team session and finish its remaining rounds.
+ run("S.session=null;resumeUnfinished()");
+ assert.equal(run("S.session.archers.length"),9);
+ for(let r=2;r<=5;r++){
+  run("finishRound();startNextRound()");
+  for(let i=0;i<9;i++){
+   assert.equal(run("S.session.idx"),i);
+   assert.equal(run("currentPracticeDistance()"),30+10*(i%3));
+   run("getEnd(activeArcher(),currentRoundNo(),currentEndNo()).fill(String(5-Math.floor(S.session.idx/3)));submitCurrentEnd()");
+  }
+ }
+ assert(run("allSessionComplete()"));
+ assert.equal(run("fixedTeamResults(S.session).map(t=>t.name+':'+t.total+':'+t.rank).join(',')"),'Alpha:450:1,Bravo:360:2,Charlie:270:3');
+ run("summary()");assert(sandbox.rendered.includes('Alpha')&&sandbox.rendered.includes('Bravo')&&sandbox.rendered.includes('Charlie')&&sandbox.rendered.includes('270 / 450'));
+ run("finishSession()");assert.equal(run("S.history[0].setup.fixedArcher.teamCount"),3);
+ assert(sandbox.rendered.includes('Manual C3')&&sandbox.rendered.includes('450 / 450'));
+ let shareURL='',printHTML='';
+ sandbox.open=(url)=>{shareURL=url;return {document:{write(s){printHTML=s},close(){}},focus(){},print(){}}};
+ run("fixedTeamShare(0)");assert(decodeURIComponent(shareURL).includes('Alpha')&&decodeURIComponent(shareURL).includes('Charlie')&&decodeURIComponent(shareURL).includes('270/450'));
+ run("fixedTeamPrint(0)");assert(printHTML.includes('Alpha')&&printHTML.includes('Charlie')&&printHTML.includes('270 / 450'));
+ doc.querySelectorAll=q=>q==='.csv-session-check:checked'?[{value:'0'}]:[];
+ run("buildCenteredXLSX=rows=>{window.excelRows=rows;return {};};downloadBlobFile=()=>{};closeModal=()=>{};exportSelectedExcel()");
+ assert(sandbox.excelRows.some(r=>r[0]==='Team'&&r[1]==='Bravo'&&r[3]===360));
+ assert(sandbox.excelRows.some(r=>r[1]==='50m'&&r[0]===5));
+ doc.querySelectorAll=()=>[];
+ // Changing count down protects entered names; switching fixed presets preserves teams.
+ run("S.session=null;clearUnfinished();S.setup={...DEFAULT_SETUP,mode:'team'};S.active=[];applyKmtkPreset('adultTeam');fixedSetTeamCount(1);fixedSetTeamCount(1);S.setup.fixedArcher.teamName='Alpha';S.setup.fixedArcher.teamNames=['Alpha','Bravo','Charlie'];S.setup.fixedArcher.names=['A1','A2','A3','B1','B2','B3','C1','C2','C3']");
+ sandbox.confirm=()=>false;run("fixedSetTeamCount(-1)");assert.equal(run("S.setup.fixedArcher.teamCount"),3);
+ sandbox.confirm=()=>true;run("fixedSetTeamCount(-1)");assert.equal(run("S.setup.fixedArcher.teamCount"),2);
+ run("applyKmtkPreset('youthTeam','B15')");
+ assert.equal(run("S.setup.fixedArcher.teamCount"),2);assert(run("formatFieldsHTML().includes('Archer 3 (25m)')"));
+ await run("startSession()");assert.equal(run("S.session.archers.length"),6);
+ const commonKey=run("kmtkSharedTimerKey(S.session)");assert(commonKey);
+ run("timerPage()");call(timerRoot.querySelector('[data-r106-start]').onclick);
+ for(let k=0;k<11;k++)tick();assert.equal(timerRoot.querySelector('[data-clock]').textContent,'02:59');
+ call(timerRoot.querySelector('[data-r106-back]').onclick);run("fixedSelectTeam(1)");
+ run("timerPage()");assert.equal(timerRoot.querySelector('[data-clock]').textContent,'02:59');call(timerRoot.querySelector('[data-r106-back]').onclick);
+ for(let i=0;i<6;i++){assert.equal(run("kmtkSharedTimerKey(S.session)"),commonKey);run("getEnd(activeArcher(),currentRoundNo(),currentEndNo()).fill('5');submitCurrentEnd()");}
+ assert.notEqual(run("kmtkSharedTimerKey(S.session)"),commonKey);
+ assert.equal(run("currentEndNo()"),2);
+ console.log('PASS 3-team setup, active-list pickers, manual names, validation, team navigation, per-team ranking, recovery, PDF/WhatsApp/Excel, count reduction and shared multi-team timer');
  assert.equal(run("kmtkCompare({metrics:{total:10},archer:{scores:[[['5','5']]]}},{metrics:{total:10},archer:{scores:[[['4','3','3']]]}})"),-2);
  console.log('PASS KMTK tie-break and shared timer across archer changes');
 })().catch(e=>{console.error(e);process.exitCode=1});
