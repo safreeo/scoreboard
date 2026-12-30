@@ -1,11 +1,11 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert'),path=require('path');
 process.chdir(path.resolve(__dirname,'..'));
-const memory=new Map(),elements=new Map(),timerRoot={nodes:new Map(),querySelector(s){if(!this.nodes.has(s))this.nodes.set(s,{textContent:'',dataset:{},onclick:null});return this.nodes.get(s)},querySelectorAll(){return []}};
+const memory=new Map(),elements=new Map(),styles=[],timerRoot={nodes:new Map(),querySelector(s){if(!this.nodes.has(s))this.nodes.set(s,{textContent:'',dataset:{},onclick:null});return this.nodes.get(s)},querySelectorAll(){return []}};
 elements.set('app',{innerHTML:''});elements.set('archerName',{value:'Archer A'});
 function node(tag){
- return {tag,children:[],value:'',textContent:'',className:'',attributes:{},listeners:{},appendChild(child){this.children.push(child);return child;},replaceChildren(){this.children=[];},setAttribute(k,v){this.attributes[k]=v;},addEventListener(k,v){this.listeners[k]=v;},remove(){if(this.id)elements.delete(this.id);},focus(){},click(){if(tag==='a')shareURL=this.href;}};
+ return {tag,children:[],value:'',textContent:'',className:'',attributes:{},listeners:{},appendChild(child){this.children.push(child);return child;},replaceChildren(){this.children=[];},querySelectorAll(){return [];},setAttribute(k,v){this.attributes[k]=v;},addEventListener(k,v){this.listeners[k]=v;},remove(){if(this.id)elements.delete(this.id);},focus(){},click(){if(tag==='a')shareURL=this.href;}};
 }
-const doc={getElementById:id=>elements.get(id)||null,querySelector:s=>s==='.r106-timer'?timerRoot:null,querySelectorAll:()=>[],addEventListener(){},createElement:node,head:{appendChild(){}},body:{appendChild(el){if(el.id)elements.set(el.id,el);}}};
+const doc={getElementById:id=>elements.get(id)||null,querySelector:s=>s==='.r106-timer'?timerRoot:null,querySelectorAll:()=>[],addEventListener(){},createElement:node,head:{appendChild(el){styles.push(el.textContent||'')}},body:{appendChild(el){if(el.id)elements.set(el.id,el);}}};
 let tick=null,shareURL='';
 const sandbox={console,document:doc,localStorage:{getItem:k=>memory.get(k)||null,setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k)},window:null,navigator:{},location:{},history:{},alert:msg=>{sandbox.lastAlert=msg},confirm:()=>true,requestAnimationFrame:()=>{},setTimeout:()=>{},clearTimeout(){},setInterval(fn){tick=fn;return 1},clearInterval(){tick=null},queueMicrotask,scrollY:0,addEventListener(){}};sandbox.window=sandbox;vm.createContext(sandbox);
 const run=code=>vm.runInContext(code,sandbox);
@@ -19,6 +19,35 @@ run(fs.readFileSync('r109-update.js','utf8'));
 run(fs.readFileSync('fixed-archer-team.js','utf8'));run(fs.readFileSync('kmtk-presets.js','utf8'));
 const call=fn=>fn({preventDefault(){},stopPropagation(){}});
 (async()=>{
+ // The selected visual state is shared by custom and official presets in both modes.
+ const originalQuery=doc.querySelector;
+ let presetHTML='';
+ const presetList={insertAdjacentElement(where,block){presetHTML=block.innerHTML;}};
+ doc.querySelector=selector=>selector==='.setup-page .preset-list'?presetList:originalQuery(selector);
+ run("window.originalPresets=S.presets;S.presets=[{...DEFAULT_SETUP,name:'Quick 1'},{...DEFAULT_SETUP,name:'Quick 2'},{...kmtkSettings('youthIndividual','B15'),name:'Saved KMTK'}]");
+ const assertSelected=kind=>{
+   assert.equal((presetHTML.match(/ kmtk-selected/g)||[]).length,kind?1:0);
+   assert.equal((presetHTML.match(/aria-pressed="true"/g)||[]).length,kind?1:0);
+   if(kind)assert(presetHTML.includes('kmtk-selected" aria-pressed="true" data-kmtk="'+kind+'"'));
+ };
+ for(const mode of ['personal','team']){
+   run("S.setup={...DEFAULT_SETUP,mode:"+JSON.stringify(mode)+"};applyPreset(1)");
+   assert.equal(run("S.setup.mode"),mode);
+   assert(!run("presetMatch(S.presets[0])"));assert(run("presetMatch(S.presets[1])"));assertSelected(null);
+   run("applyKmtkPreset('adultIndividual')");assert.equal(run("S.setup.mode"),mode);assertSelected('adultIndividual');
+   assert(!run("S.presets.some(p=>presetMatch(p))"));
+   run("applyKmtkPreset('youthIndividual','B15')");assert.equal(run("S.setup.mode"),mode);assertSelected('youthIndividual');
+   assert(presetHTML.includes(' • B15'));
+   run("applyPreset(2)");assert(run("presetMatch(S.presets[2])"));assertSelected(null);
+   assert(run("S.setup.kmtkPreset.kind==='youthIndividual'")); // scoring marker preserved
+ }
+ run("applyKmtkPreset('adultTeam')");assertSelected('adultTeam');
+ run("applyKmtkPreset('youthTeam','B12')");assertSelected('youthTeam');assert(presetHTML.includes(' • B12'));
+ run("applyPreset(0)");assertSelected(null);assert(run("presetMatch(S.presets[0])"));
+ assert(styles.some(css=>css.includes('.kmtk-preset.kmtk-selected{border-color:#075a9c!important;background:#075a9c!important;color:#fff!important')));
+ doc.querySelector=originalQuery;
+ run("S.presets=originalPresets");
+ console.log('PASS consistent dark-blue selected preset state, both practice modes, saved KMTK scoring metadata and category display');
  for(const [kind,age,rounds,ends,arrows,expected,distances] of [
  ['adultIndividual',null,3,5,6,450,[50,40,30]],['youthIndividual','B17',2,6,6,360,[30,30]],['youthIndividual','B15',2,6,6,360,[25,25]],['youthIndividual','B12',2,6,6,360,[20,20]],['adultTeam',null,5,1,6,450,[30,40,50]],['youthTeam','B17',1,5,3,225,[30,30,30]],['youthTeam','B15',1,5,3,225,[25,25,25]],['youthTeam','B12',1,5,3,225,[20,20,20]]]){
   run("S.session=null;S.setup=JSON.parse(JSON.stringify(DEFAULT_SETUP));clearUnfinished();S.active=[];applyKmtkPreset("+JSON.stringify(kind)+","+JSON.stringify(age)+")");

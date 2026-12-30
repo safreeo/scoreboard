@@ -5,7 +5,7 @@
    ========================================================= */
 
 const A = document.getElementById("app");
-const SCOREBOARD_BUILD_INFO = Object.freeze({version:"1.1.109",date:"30 December 2026"});
+const SCOREBOARD_BUILD_INFO = Object.freeze({version:"1.1.110",date:"30 December 2026"});
 
 const LS = (key, fallback) => {
   try {

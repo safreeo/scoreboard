@@ -8,6 +8,19 @@
   const bm=()=>String(window.getScoreboardLanguage?.()||localStorage.getItem('scoreboard_language_v11')).toLowerCase()==='bm';
   const tr=(en,ms)=>bm()?ms:en;
   const clone=x=>JSON.parse(JSON.stringify(x));
+  // The built-in KMTK presets and saved Quick Presets share one visual selection.
+  // Keep the choice separate from the KMTK scoring marker (saved KMTK formats
+  // still need their original tie-break rules).
+  let chosenQuick=null;
+  const currentQuick=()=>chosenQuick&&S.presets.includes(chosenQuick)?chosenQuick:null;
+  const selectedKmtk=kind=>!currentQuick()&&S.setup.kmtkPreset?.kind===kind;
+  const matchQuick=presetMatch;
+  presetMatch=function(p){
+    const selected=currentQuick();
+    if(selected)return p===selected&&matchQuick(p);
+    if(S.setup.kmtkPreset)return false;
+    return p===S.presets.find(candidate=>matchQuick(candidate));
+  };
   window.kmtkSettings=function(kind,age){
     if(!Object.prototype.hasOwnProperty.call(name,kind)||youth(kind)&&!Object.prototype.hasOwnProperty.call(ageDistances,age))return null;
     const d=youth(kind)?ageDistances[age]:30, s=clone(DEFAULT_SETUP);
@@ -30,7 +43,7 @@
     if(!team(kind))next.mode=old.mode;
     if(old.mode!==next.mode){S.active=[];S.lanes={};S.groups={};}
     else if(next.fixedArcher&&old.fixedArcher){next.fixedArcher.teamName=old.fixedArcher.teamName||'';next.fixedArcher.teamCount=old.fixedArcher.teamCount||1;if(Array.isArray(old.fixedArcher.teamNames))next.fixedArcher.teamNames=[...old.fixedArcher.teamNames];if(Array.isArray(old.fixedArcher.names))next.fixedArcher.names=[...old.fixedArcher.names];}
-    S.setup=next;editingPreset=null;savePresetOpen=false;preserveNextScrollY=window.scrollY;setup();
+    chosenQuick=null;S.setup=next;editingPreset=null;savePresetOpen=false;preserveNextScrollY=window.scrollY;setup();
   };
   window.chooseKmtkPreset=function(kind){
     if(!youth(kind)){applyKmtkPreset(kind);return;}
@@ -46,15 +59,18 @@
     if(!list||document.getElementById('kmtkPresetGroup'))return;
     const block=document.createElement('div');block.id='kmtkPresetGroup';block.className='kmtk-preset-group';
     const details={adultIndividual:'50m → 40m → 30m • 6A × 5E × 3R',youthIndividual:'B17 / B15 / B12 • 6A × 6E × 2R',adultTeam:'30m → 40m → 50m • 6A × 1E × 5R',youthTeam:'B17 / B15 / B12 • 3A × 5E × 1R'};
-    block.innerHTML='<div class="section">KMTK 2027</div>'+Object.keys(name).map(k=>'<button type="button" class="btn soft full kmtk-preset '+(S.setup.kmtkPreset?.kind===k?'kmtk-selected':'')+'" data-kmtk="'+k+'"><b>'+name[k]+'</b><small>'+details[k]+(S.setup.kmtkPreset?.kind===k&&S.setup.kmtkPreset.category?' • '+S.setup.kmtkPreset.category:'')+'</small></button>').join('');
+    block.innerHTML='<div class="section">KMTK 2027</div>'+Object.keys(name).map(k=>{
+      const active=selectedKmtk(k);
+      return '<button type="button" class="btn soft full kmtk-preset'+(active?' kmtk-selected':'')+'" aria-pressed="'+active+'" data-kmtk="'+k+'"><b>'+name[k]+'</b><small>'+details[k]+(active&&S.setup.kmtkPreset.category?' • '+S.setup.kmtkPreset.category:'')+'</small></button>';
+    }).join('');
     block.querySelectorAll('[data-kmtk]').forEach(b=>b.onclick=()=>chooseKmtkPreset(b.dataset.kmtk));list.insertAdjacentElement('afterend',block);
   };
-  const clear=()=>{delete S.setup.kmtkPreset;};
+  const clear=()=>{chosenQuick=null;delete S.setup.kmtkPreset;};
   const oldMode=setMode;setMode=function(mode){if(mode!==S.setup.mode)clear();return oldMode.apply(this,arguments);};
   const oldDistance=setDistanceMode;setDistanceMode=function(){clear();return oldDistance.apply(this,arguments);};
   const oldType=setPracticeType;setPracticeType=function(type){if(type!==S.setup.practiceType)clear();return oldType.apply(this,arguments);};
-  const oldPreset=applyPreset;applyPreset=function(){clear();return oldPreset.apply(this,arguments);};
-  const oldEdit=editPreset;editPreset=function(){clear();return oldEdit.apply(this,arguments);};
+  const oldPreset=applyPreset;applyPreset=function(i){clear();chosenQuick=S.presets[i]||null;return oldPreset.apply(this,arguments);};
+  const oldEdit=editPreset;editPreset=function(i){clear();chosenQuick=S.presets[i]||null;return oldEdit.apply(this,arguments);};
   const oldStart=startSession;startSession=async function(){
     syncSetup();if(S.setup.kmtkPreset?.kind==='youthIndividual'&&S.setup.timer){S.timer.shoot=120;put('as_timer',S.timer);}
     return oldStart.apply(this,arguments);
@@ -71,5 +87,5 @@
     for(let r=0;r<s.setup.rounds;r++)for(let e=0;e<s.setup.ends;e++)if(s.archers.some(a=>!a.locked?.[r]?.[e]))return s.id+':'+r+':'+e;
     return null;
   };
-  const style=document.createElement('style');style.textContent='.kmtk-preset-group{display:grid;gap:8px;margin:14px 0 8px}.kmtk-preset-group .section{margin-bottom:0}.kmtk-preset-group .kmtk-preset{display:flex!important;flex-direction:column;align-items:flex-start;text-align:left;gap:4px;white-space:normal;min-height:58px;height:auto;padding:10px 14px}.kmtk-preset small{font-size:.78rem;line-height:1.35;font-weight:500}.kmtk-selected{outline:2px solid #2476be;outline-offset:-2px}.kmtk-category-buttons{display:grid;gap:8px;margin:12px 0}.kmtk-shared-label{text-align:center;font-weight:700;margin-bottom:10px}';document.head.appendChild(style);
+  const style=document.createElement('style');style.textContent='.kmtk-preset-group{display:grid;gap:8px;margin:14px 0 8px}.kmtk-preset-group .section{margin-bottom:0}.kmtk-preset-group .kmtk-preset{display:flex!important;flex-direction:column;align-items:flex-start;text-align:left;gap:4px;white-space:normal;min-height:58px;height:auto;padding:10px 14px}.kmtk-preset small{font-size:.78rem;line-height:1.35;font-weight:500}.kmtk-preset-group .kmtk-preset.kmtk-selected{border-color:#075a9c!important;background:#075a9c!important;color:#fff!important;box-shadow:inset 0 0 0 1px var(--blue)}.kmtk-preset-group .kmtk-preset.kmtk-selected b,.kmtk-preset-group .kmtk-preset.kmtk-selected small{color:#fff!important}.kmtk-category-buttons{display:grid;gap:8px;margin:12px 0}.kmtk-shared-label{text-align:center;font-weight:700;margin-bottom:10px}';document.head.appendChild(style);
 })();
