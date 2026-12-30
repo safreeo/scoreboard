@@ -8,6 +8,7 @@ let app=fs.readFileSync('app.js','utf8').replace('initialiseApp();\n/* R157','/*
 vm.runInContext(app,sandbox);
 const run=code=>vm.runInContext(code,sandbox);
 run("setup=()=>{}; captureLocation=()=>{}; page=(html,view)=>{window.rendered=html;currentView=view}; S.gps=false;");
+vm.runInContext(fs.readFileSync('report-print-layout.js','utf8'),sandbox);
 vm.runInContext(fs.readFileSync('fixed-archer-team.js','utf8'),sandbox);
 (async()=>{
  run("S.setup={...DEFAULT_SETUP,mode:'team'}; S.active=['A','B','C']; fixedTeamApply(true)");

@@ -12,7 +12,10 @@ const run=code=>vm.runInContext(code,sandbox);
 run(fs.readFileSync('app.js','utf8').replace('initialiseApp();\n/* R157','/* R157'));
 run("setup=()=>{}; scoring=()=>{}; captureLocation=()=>{}; page=(html,view)=>{window.rendered=html;currentView=view};S.gps=false;");
 run(fs.readFileSync('r99-update.js','utf8'));
-run("window.r76Print=function(){window.legacyPrintCalled=true};window.r76OutputDialog=(kind,index)=>{window.pdfDialog=[kind,index]};");
+run(fs.readFileSync('report-print-layout.js','utf8'));
+sandbox.MutationObserver=class {observe(){}};
+run("window.r77HighestLabels=matrix=>resultStatLabels({matrix});window.r77HighestCounts=(a,m)=>resultStatLabels({matrix:m}).map(v=>scoreCountFor(a,v));window.r78Format=s=>s.arrows+'A × '+s.ends+'E × '+s.rounds+'R';window.r76OutputDialog=(kind,index)=>{window.pdfDialog=[kind,index]};");
+run(fs.readFileSync('r109-update.js','utf8'));
 run(fs.readFileSync('fixed-archer-team.js','utf8'));run(fs.readFileSync('kmtk-presets.js','utf8'));
 const call=fn=>fn({preventDefault(){},stopPropagation(){}});
 (async()=>{
@@ -45,6 +48,17 @@ const call=fn=>fn({preventDefault(){},stopPropagation(){}});
   if(isTeam){run("summary()");assert(sandbox.rendered.includes(expected+' / '+expected));}
   run("finishSession()");assert(run("S.history[0].setup.kmtkPreset.kind")===kind);
   if(isTeam){await run("fixedTeamShare(0)");assert(decodeURIComponent(shareURL).includes("Team score: "+expected+"/"+expected+" pts*")); assert(sandbox.rendered.includes(expected+"/"+expected)&&sandbox.rendered.includes("ACCURACY &amp; POINT BREAKDOWN")&&sandbox.rendered.includes("<b>5:</b> <span>"+(expected/5)+"</span>"));}
+  if(kind==='adultIndividual'){
+    let individualHTML='';
+    sandbox.open=()=>({document:{write(html){individualHTML=html},close(){}}});
+    run("r76Print(S.history[0],new Set(['summary','arrowdetails','highest','score','average','breakdown']))");
+    assert(individualHTML.includes('<h2>Scoring Summary</h2>')&&individualHTML.includes('ROUND 3 - 30m'));
+    assert.equal((individualHTML.match(/class="report-total-row"/g)||[]).length,3);
+    assert(!individualHTML.includes('<tfoot')&&individualHTML.includes('report-keep report-table-block')&&individualHTML.includes('report-keep report-breakdown'));
+    assert(individualHTML.includes('@page{margin:9mm}')&&!individualHTML.includes('size:A4 landscape'));
+    assert(individualHTML.includes('450')&&individualHTML.includes('Accuracy & Point Breakdown'));
+    console.log('PASS individual PDF compact layout, intact Round tables, single totals and breakdown');
+  }
   console.log('PASS',kind,age||'',expected);
  }
  // Individual formats preserve whichever practice mode was selected, and all active archers.
@@ -193,13 +207,18 @@ const call=fn=>fn({preventDefault(){},stopPropagation(){}});
  assert(printHTML.includes('<th>30m</th><th>40m</th><th>50m</th>')&&printHTML.includes('<th>5</th><th>4</th><th>Score %</th><th>Average</th>'));
  assert(printHTML.includes('<th>A1</th>')&&printHTML.includes('Alpha — Accuracy &amp; Point Breakdown')&&printHTML.includes('fill="#4b5563"'));
  assert((printHTML.match(/Accuracy &amp; Point Breakdown/g)||[]).length===12); // 3 teams + 9 archers.
+ assert.equal((printHTML.match(/class="report-total-row"/g)||[]).length,12);
+ assert(!printHTML.includes('<tfoot')&&!printHTML.includes('size:A4 landscape'));
+ assert.equal((printHTML.match(/report-keep report-table-block/g)||[]).length,13); // Ranking, three team tables, nine individual tables.
+ assert.equal((printHTML.match(/report-keep report-breakdown/g)||[]).length,12);
+ assert(printHTML.includes('class="report-tail"')&&printHTML.includes('@page{margin:9mm}'));
  // Same settings dialog and checkbox behaviour as the normal renderer.
  run("fixedTeamPrintDialog(0)");assert.equal(sandbox.pdfDialog.join(','),'pdf,0');
  run("r76Print(S.history[0],new Set(['summary','arrowdetails','highest','score','average']))");
  assert(!printHTML.includes('Accuracy &amp; Point Breakdown')&&!printHTML.includes('<svg'));
  run("r76Print(S.history[0],new Set(['breakdown']))");
  assert(printHTML.includes('Accuracy &amp; Point Breakdown')&&!printHTML.includes('<h2>Scoring Summary</h2>')&&!printHTML.includes('detail-table fixed-team-arrows'));
- run("r76Print({setup:DEFAULT_SETUP},new Set())");assert(sandbox.legacyPrintCalled);
+ run("r76Print(S.history.find(h=>!h.setup.fixedArcher),new Set(['summary']))");assert(printHTML.includes('class="report-ranking"')&&!printHTML.includes('class="result-ranking-table fixed-team-ranking'));
  // Verify a mixed-score team: 30 arrows with each of 5, 4 and 3.
  run("window.oldFixture=JSON.parse(JSON.stringify(S.history[0]));S.history[0].archers.slice(0,3).forEach((a,i)=>a.scores.forEach(r=>r.forEach(e=>e.fill(String(5-i)))));");
  run("detailedResult(0)");
