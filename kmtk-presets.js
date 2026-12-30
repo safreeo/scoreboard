@@ -26,8 +26,10 @@
   window.applyKmtkPreset=function(kind,age){
     const next=kmtkSettings(kind,age);if(!next)return;
     syncSetup();const old=S.setup;
+    // Individual formats can be practised by one or multiple archers.
+    if(!team(kind))next.mode=old.mode;
     if(old.mode!==next.mode){S.active=[];S.lanes={};S.groups={};}
-    else if(next.fixedArcher&&old.fixedArcher){next.fixedArcher.teamName=old.fixedArcher.teamName||'';}
+    else if(next.fixedArcher&&old.fixedArcher){next.fixedArcher.teamName=old.fixedArcher.teamName||'';if(Array.isArray(old.fixedArcher.names))next.fixedArcher.names=[...old.fixedArcher.names];}
     S.setup=next;editingPreset=null;savePresetOpen=false;preserveNextScrollY=window.scrollY;setup();
   };
   window.chooseKmtkPreset=function(kind){
