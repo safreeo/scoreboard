@@ -499,11 +499,60 @@
     const total=Array.from({length:s.rounds},(_,r)=>roundScore(a,s,r,true)).reduce((x,y)=>x+y,0);
     return tableWrap('<thead><tr><th>'+(byRound?t('Rounds','Pusingan'):byEnd?t('Ends','End'):'R / E')+'</th>'+Array.from({length:s.arrows},(_,i)=>'<th>'+(i+1)+'</th>').join('')+'<th>'+t('Total','Jumlah')+'</th></tr></thead><tbody>'+rows+'</tbody><tfoot><tr><td colspan="'+(Number(s.arrows)+1)+'">'+t('Total','Jumlah')+'</td><td>'+total+'</td></tr></tfoot>','detail-table fixed-team-arrows');
   }
-  window.fixedTeamShare=i=>{
+  function fixedTeamShareText(h){
+    const s=h.setup,dt=shortDateTime(h.completedAt||h.date),teams=teamResults(h).sort((a,b)=>a.rank-b.rank);
+    const rule='--------------------------------------------------',pts=t('pts','mata');
+    const lines=['🎯 *'+t('Archery Team Results','Keputusan Memanah Berpasukan')+'*',
+      '*'+dt.date.replace(/\//g,'-')+'* | '+dt.day+' | '+dt.time,
+      window.fixedTeamDistanceText(s)+' | '+s.target+'cm | '+s.matrix+' | '+s.arrows+'A × '+s.ends+'E × '+s.rounds+'R',
+      rule];
+    teams.forEach((team,index)=>{
+      if(index)lines.push('');
+      lines.push(team.rank+'. *'+team.name+'*');
+      team.archers.forEach((a,j)=>{
+        const total=Array.from({length:s.rounds},(_,r)=>roundScore(a,s,r,true)).reduce((x,y)=>x+y,0);
+        lines.push(a.name+' ('+dist(s,a,j)+'m): '+total+' '+pts);
+      });
+      lines.push('*'+t('Team score','Mata pasukan')+': '+team.total+'/'+team.maximum+' '+pts+'*');
+    });
+    lines.push('',rule,'App: Scoreboard');
+    if(String(h.location||'').trim())lines.push(t('Loc','Lokasi')+': '+String(h.location).trim());
+    return lines.join('\n');
+  }
+  function openFixedTeamWhatsApp(h,target='_blank'){
+    // Use the same direct-link approach as the standard result share.
+    // The legacy window.open individual-score rewriter would replace the team maximum
+    // with the archer maximum and swallow newlines after the score.
+    const a=document.createElement('a');
+    a.href='https://wa.me/?text='+encodeURIComponent(fixedTeamShareText(h));
+    a.target=target;a.rel='noopener';document.body.appendChild(a);a.click();a.remove();
+  }
+  window.fixedTeamShare=async i=>{
     const h=S.history[i];if(!fixed(h?.setup))return;
-    const s=h.setup,dt=shortDateTime(h.completedAt||h.date),teams=teamResults(h);
-    const body=['🎯 *'+t('Archery Team Results','Keputusan Memanah Berpasukan')+'*',dt.date+' | '+window.fixedTeamPresetText(s),...teams.sort((a,b)=>a.rank-b.rank).flatMap(team=>['', '*'+(teams.length>1?team.rank+'. ':'')+team.name+'*',...team.archers.map((a,j)=>a.name+' ('+dist(s,a,j)+'m): '+Array.from({length:s.rounds},(_,r)=>roundScore(a,s,r,true)).reduce((x,y)=>x+y,0)+' pts'),t('Team score','Mata pasukan')+': '+team.total+'/'+team.maximum]),'App: Scoreboard'].join('\n');
-    window.open('https://wa.me/?text='+encodeURIComponent(body),'_blank');
+    if(String(h.location||'').trim()||!S.gps||h.coords?.lat==null||h.coords?.lon==null){
+      openFixedTeamWhatsApp(h);return;
+    }
+    // Recover the location from this session's saved GPS coordinates, not the
+    // phone's current position. Open a tab before waiting to preserve user activation.
+    const lat=Number(h.coords.lat),lon=Number(h.coords.lon);
+    if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180){openFixedTeamWhatsApp(h);return;}
+    const tab=window.open('','_blank');
+    if(tab){try{tab.opener=null;}catch{}}
+    try{
+      const place=await resolveLocationName(lat,lon);
+      h.location=String(place||'').trim()||lat.toFixed(5)+', '+lon.toFixed(5);
+      if(S.session?.id===h.id)S.session.location=h.location;
+      save();
+    }catch{
+      // Follow the standard fallback when a readable place name is unavailable.
+      h.location=lat.toFixed(5)+', '+lon.toFixed(5);
+      if(S.session?.id===h.id)S.session.location=h.location;
+      save();
+    }
+    const url='https://wa.me/?text='+encodeURIComponent(fixedTeamShareText(h));
+    if(tab&&!tab.closed){try{tab.location.href=url;return;}catch{}}
+    // If the temporary tab was blocked, navigate through the direct link.
+    openFixedTeamWhatsApp(h,'_self');
   };
   window.fixedTeamPrint=i=>{
     const h=S.history[i];if(!fixed(h?.setup))return;

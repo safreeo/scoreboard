@@ -3,10 +3,10 @@ process.chdir(path.resolve(__dirname,'..'));
 const memory=new Map(),elements=new Map(),timerRoot={nodes:new Map(),querySelector(s){if(!this.nodes.has(s))this.nodes.set(s,{textContent:'',dataset:{},onclick:null});return this.nodes.get(s)},querySelectorAll(){return []}};
 elements.set('app',{innerHTML:''});elements.set('archerName',{value:'Archer A'});
 function node(tag){
- return {tag,children:[],value:'',textContent:'',className:'',attributes:{},listeners:{},appendChild(child){this.children.push(child);return child;},replaceChildren(){this.children=[];},setAttribute(k,v){this.attributes[k]=v;},addEventListener(k,v){this.listeners[k]=v;},remove(){if(this.id)elements.delete(this.id);},focus(){}};
+ return {tag,children:[],value:'',textContent:'',className:'',attributes:{},listeners:{},appendChild(child){this.children.push(child);return child;},replaceChildren(){this.children=[];},setAttribute(k,v){this.attributes[k]=v;},addEventListener(k,v){this.listeners[k]=v;},remove(){if(this.id)elements.delete(this.id);},focus(){},click(){if(tag==='a')shareURL=this.href;}};
 }
 const doc={getElementById:id=>elements.get(id)||null,querySelector:s=>s==='.r106-timer'?timerRoot:null,querySelectorAll:()=>[],addEventListener(){},createElement:node,head:{appendChild(){}},body:{appendChild(el){if(el.id)elements.set(el.id,el);}}};
-let tick=null;
+let tick=null,shareURL='';
 const sandbox={console,document:doc,localStorage:{getItem:k=>memory.get(k)||null,setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k)},window:null,navigator:{},location:{},history:{},alert:msg=>{sandbox.lastAlert=msg},confirm:()=>true,requestAnimationFrame:()=>{},setTimeout:()=>{},clearTimeout(){},setInterval(fn){tick=fn;return 1},clearInterval(){tick=null},queueMicrotask,scrollY:0,addEventListener(){}};sandbox.window=sandbox;vm.createContext(sandbox);
 const run=code=>vm.runInContext(code,sandbox);
 run(fs.readFileSync('app.js','utf8').replace('initialiseApp();\n/* R157','/* R157'));
@@ -42,6 +42,7 @@ const call=fn=>fn({preventDefault(){},stopPropagation(){}});
   assert.equal(run(isTeam?"fixedTeamTotal(S.session)":"scoreMetrics(S.session.archers[0]).total"),expected);
   if(isTeam){run("summary()");assert(sandbox.rendered.includes(expected+' / '+expected));}
   run("finishSession()");assert(run("S.history[0].setup.kmtkPreset.kind")===kind);
+  if(isTeam){await run("fixedTeamShare(0)");assert(decodeURIComponent(shareURL).includes("Team score: "+expected+"/"+expected+" pts*"));}
   console.log('PASS',kind,age||'',expected);
  }
  // Individual formats preserve whichever practice mode was selected, and all active archers.
@@ -152,9 +153,38 @@ const call=fn=>fn({preventDefault(){},stopPropagation(){}});
  assert.equal((sandbox.rendered.match(/5\/5 rounds submitted/g)||[]).length,3);
  run("finishSession()");assert.equal(run("S.history[0].setup.fixedArcher.teamCount"),3);
  assert(sandbox.rendered.includes('Manual C3')&&sandbox.rendered.includes('450 / 450'));
- let shareURL='',printHTML='';
- sandbox.open=(url)=>{shareURL=url;return {document:{write(s){printHTML=s},close(){}},focus(){},print(){}}};
- run("fixedTeamShare(0)");assert(decodeURIComponent(shareURL).includes('Alpha')&&decodeURIComponent(shareURL).includes('Charlie')&&decodeURIComponent(shareURL).includes('270/450'));
+ let printHTML='',popup=null,openCalls=[];
+ sandbox.open=(url)=>{openCalls.push(url);return popup={location:{href:''},document:{write(s){printHTML=s},close(){}},focus(){},print(){}}};
+ run("S.history[0].location='Putatan, Sabah';S.history[0].completedAt='2026-12-30T12:36:00.000Z'");
+ await run("fixedTeamShare(0)");
+ const shared=decodeURIComponent(shareURL.slice('https://wa.me/?text='.length));
+ assert(shared.startsWith('🎯 *Archery Team Results*\n*30-12-2026*'));
+ assert(shared.includes(' | Wed | '));
+ assert(shared.includes('30m/40m/50m | 80cm | 5-1 | 6A × 1E × 5R'));
+ assert(shared.includes('1. *Alpha*')&&shared.includes('2. *Bravo*')&&shared.includes('3. *Charlie*'));
+ assert(shared.includes('*Team score: 450/450 pts*\n\n2. *Bravo*'));
+ assert(shared.includes('*Team score: 360/450 pts*\n\n3. *Charlie*'));
+ assert(shared.endsWith('*Team score: 270/450 pts*\n\n--------------------------------------------------\nApp: Scoreboard\nLoc: Putatan, Sabah'));
+ assert.equal(openCalls.length,0); // Bypass the legacy individual-score rewriter.
+ // A saved GPS coordinate can be resolved when the place name was not yet available.
+ run("S.gps=true;S.history[0].location='';S.history[0].coords={lat:5.9,lon:116.1};resolveLocationName=async()=> 'Putatan, Sabah'");
+ await run("fixedTeamShare(0)");
+ assert.equal(openCalls[0],'');
+ assert(decodeURIComponent(popup.location.href).endsWith('App: Scoreboard\nLoc: Putatan, Sabah'));
+ assert.equal(run("S.history[0].location"),'Putatan, Sabah');
+ // The existing standard GPS fallback preserves recorded coordinates if lookup fails.
+ run("S.history[0].location='';resolveLocationName=async()=> ''");
+ await run("fixedTeamShare(0)");
+ assert(decodeURIComponent(popup.location.href).endsWith('Loc: 5.90000, 116.10000'));
+ // No invented location when GPS is disabled or not captured.
+ run("S.gps=false;S.history[0].location='';resolveLocationName=async()=>{throw Error('unexpected lookup')}");
+ await run("fixedTeamShare(0)");
+ assert(decodeURIComponent(shareURL).endsWith('App: Scoreboard'));
+ run("S.gps=true;S.history[0].coords=null");
+ await run("fixedTeamShare(0)");
+ assert(decodeURIComponent(shareURL).endsWith('App: Scoreboard'));
+ run("S.gps=false;S.history[0].location='Putatan, Sabah'");
+ console.log('PASS WhatsApp format, team maximum, paragraph spacing, saved and recovered GPS location, no-location case');
  run("fixedTeamPrint(0)");assert(printHTML.includes('Alpha')&&printHTML.includes('Charlie')&&printHTML.includes('270 / 450'));
  assert(printHTML.includes('RANKING SUMMARY')&&printHTML.includes('Maximum Score (Team)')&&printHTML.includes('detail-table fixed-team-arrows')&&printHTML.includes('5/5 rounds submitted'));
  doc.querySelectorAll=q=>q==='.csv-session-check:checked'?[{value:'0'}]:[];
