@@ -7,7 +7,7 @@ vm.createContext(sandbox);
 let app=fs.readFileSync('app.js','utf8').replace('initialiseApp();\n/* R157','/* R157');
 vm.runInContext(app,sandbox);
 const run=code=>vm.runInContext(code,sandbox);
-run("setup=()=>{}; scoring=()=>{}; captureLocation=()=>{}; page=(html,view)=>{window.rendered=html;currentView=view}; S.gps=false;");
+run("setup=()=>{}; captureLocation=()=>{}; page=(html,view)=>{window.rendered=html;currentView=view}; S.gps=false;");
 vm.runInContext(fs.readFileSync('fixed-archer-team.js','utf8'),sandbox);
 (async()=>{
  run("S.setup={...DEFAULT_SETUP,mode:'team'}; S.active=['A','B','C']; fixedTeamApply(true)");
@@ -18,6 +18,10 @@ vm.runInContext(fs.readFileSync('fixed-archer-team.js','utf8'),sandbox);
  await run("startSession()");
  assert.equal(run("S.session.archers.length"),3);assert.equal(run("S.timer.shoot"),120);
  assert.equal(run("currentPracticeDistance()"),30);
+ assert(sandbox.rendered.includes('<div class="score-end-head">R</div>'));
+ assert.equal((sandbox.rendered.match(/data-round="\d+"/g)||[]).length,5);
+ assert(sandbox.rendered.includes('SUBMIT ROUND 1 (A)')&&!sandbox.rendered.includes('END 1/1'));
+ assert(sandbox.rendered.includes('0 / 150'));
  // An attempt to submit 40m before 30m is rejected.
  run("selectArcher(1);getEnd(activeArcher(),1,1).fill('5');submitCurrentEnd()");
  assert(!run("endLocked(activeArcher(),1,1)"));
@@ -25,11 +29,12 @@ vm.runInContext(fs.readFileSync('fixed-archer-team.js','utf8'),sandbox);
  for(let r=1;r<=5;r++){
    for(let i=0;i<3;i++){
      assert.equal(run("S.session.idx"),i);
+     assert.equal(run("currentRoundNo()"),r);
      assert.equal(run("currentPracticeDistance()"),30+10*i);
      run("getEnd(activeArcher(),currentRoundNo(),currentEndNo()).fill('5');submitCurrentEnd()");
      assert(run("endLocked(S.session.archers["+i+"],"+r+",1)"));
    }
-   if(r<5)run("finishRound();startNextRound()");
+   if(r<5)assert.equal(run("currentRoundNo()"),r+1);
  }
  assert.equal(run("fixedTeamTotal(S.session)"),450);assert(run("allSessionComplete()"));
  assert(run("getUnfinished().session.setup.fixedArcher.teamName==='Assafra A'"));
@@ -39,6 +44,40 @@ vm.runInContext(fs.readFileSync('fixed-archer-team.js','utf8'),sandbox);
  assert.equal(run("currentView"),"detail");
  run("historyFilters={archer:'ALL',distance:'50',period:'ALL',matrix:'ALL'}");
  assert(run("historyDistances().includes(50)"));
+ // Enter a Round directly, independently of the previous Round of other archers.
+ run("S.session=null;clearUnfinished();S.setup={...DEFAULT_SETUP,mode:'team'};S.active=['A','B','C'];fixedTeamApply(true);S.setup.fixedArcher.teamName='Direct Entry'");
+ await run("startSession()");
+ run("fixedChooseRound(3,2);enterScore('4')");
+ assert.equal(run("currentRoundNo()"),3);
+ assert.equal(run("S.session.archers[0].scores[2][0][2]"),'4');
+ assert.equal((sandbox.rendered.match(/class="score-cell [^"]* selected"/g)||[]).length,1);
+ assert(sandbox.rendered.includes('SUBMIT ROUND 3 (A)'));
+ run("fixedChooseRound(3,0);enterScore('5');enterScore('5');fixedChooseRound(3,3);enterScore('5');enterScore('5');enterScore('5')");
+ assert.equal(run("endTotal(activeArcher(),3,1)"),29);
+ run("submitCurrentEnd()");assert(run("S.session.archers[0].locked[2][0]&&!S.session.archers[0].locked[0][0]"));
+ assert.equal(run("S.session.idx"),1);assert.equal(run("currentRoundNo()"),3);
+ run("fixedSelectArcher(0);fixedChooseRound(1);for(let i=0;i<6;i++)enterScore('4');submitCurrentEnd();fixedSelectArcher(0)");
+ assert(sandbox.rendered.includes('<div class="running-total">24</div>'));
+ assert(sandbox.rendered.includes('<div class="running-total">53</div>'));
+ assert(sandbox.rendered.includes('53 / 150'));
+ // Editing a submitted Round must not change stored scores before Update.
+ run("beginEditEnd();fixedChooseRound(3,0);enterScore('1')");
+ assert.equal(run("S.session.archers[0].scores[2][0][0]"),'5');
+ assert.equal(run("getEnd(activeArcher(),3,1)[0]"),'1');
+ assert.equal(run("getUnfinished().session.archers[0].scores[2][0][0]"),'5');
+ assert(sandbox.rendered.includes('UPDATE ROUND 3'));
+ run("fixedChooseRound(1,0);enterScore('3');updateEditedEnd()");
+ assert.equal(run("S.session.archers[0].scores[2][0][0]"),'5');
+ assert.equal(run("S.session.archers[0].scores[0][0][0]"),'3');
+ assert(sandbox.rendered.includes('52 / 150'));
+ run("S.session=null;resumeUnfinished()");
+ assert.equal(run("S.session.archers[0].scores[0][0][0]"),'3');
+ assert(sandbox.rendered.includes('52 / 150'));
+ // An old Round-Ready session is usable without a separate Next Round button.
+ run("S.session.roundReady=true;scoring()");
+ assert(!run("S.session.roundReady"));
+ assert(!sandbox.rendered.includes('onclick="startNextRound()"'));
+ console.log("PASS direct Round selection, 5 rows, cumulative totals, safe editing, recovery, automatic rotation");
  // Non-team practice still delegates to original functions.
  run("S.session=null;S.setup={...DEFAULT_SETUP,mode:'team'};S.active=['A','B','C'];fixedTeamApply(true);setDistanceMode('single')");
  assert(!run("S.setup.fixedArcher"));

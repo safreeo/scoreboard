@@ -21,6 +21,7 @@ const call=fn=>fn({preventDefault(){},stopPropagation(){}});
   if(isTeam)run("S.setup.fixedArcher.names=['A','B','C'];S.active=['A','B','C'];S.setup.fixedArcher.teamName='Team A'");
   assert.equal(run("S.setup.target"),80);assert.equal(run("S.setup.matrix"),'5-1');assert.equal(run("S.setup.rounds"),rounds);assert.equal(run("S.setup.ends"),ends);assert.equal(run("S.setup.arrows"),arrows);
   await run("startSession()");
+  assert.equal(run("fixedRoundView()"),kind==='adultTeam');
   assert.equal(run("S.session.archers.length"),isTeam?3:1);assert.equal(run("S.timer.shoot"),kind==='youthTeam'?180:120);
   for(let r=1;r<=rounds;r++){
    for(let e=1;e<=ends;e++){
@@ -35,7 +36,7 @@ const call=fn=>fn({preventDefault(){},stopPropagation(){}});
      run("getEnd(activeArcher(),currentRoundNo(),currentEndNo()).fill('5');submitCurrentEnd()");
     }
    }
-   if(r<rounds)run("finishRound();startNextRound()");
+   if(r<rounds){if(kind==='adultTeam')assert.equal(run("currentRoundNo()"),r+1);else run("finishRound();startNextRound()");}
   }
   assert(run("allSessionComplete()"));
   assert.equal(run(isTeam?"fixedTeamTotal(S.session)":"scoreMetrics(S.session.archers[0]).total"),expected);
@@ -138,7 +139,7 @@ const call=fn=>fn({preventDefault(){},stopPropagation(){}});
  run("S.session=null;resumeUnfinished()");
  assert.equal(run("S.session.archers.length"),9);
  for(let r=2;r<=5;r++){
-  run("finishRound();startNextRound()");
+  assert.equal(run("currentRoundNo()"),r);
   for(let i=0;i<9;i++){
    assert.equal(run("S.session.idx"),i);
    assert.equal(run("currentPracticeDistance()"),30+10*(i%3));

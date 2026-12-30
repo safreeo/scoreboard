@@ -5,7 +5,7 @@
    ========================================================= */
 
 const A = document.getElementById("app");
-const SCOREBOARD_BUILD_INFO = Object.freeze({version:"1.1.104",date:"30 December 2026"});
+const SCOREBOARD_BUILD_INFO = Object.freeze({version:"1.1.105",date:"30 December 2026"});
 
 const LS = (key, fallback) => {
   try {
@@ -3923,7 +3923,7 @@ function scoring() {
 
         <div class="score-head-title">
           <b>${S.setup.practiceType !== "target" ? `${S.setup.practiceType.toUpperCase()} GAME${S.setup.group && (S.session.groups?.[a.name] || S.session.groups?.["__personal__"]) ? ` • GROUP ${esc(S.session.groups?.[a.name] || S.session.groups?.["__personal__"])}` : ""}` : `${currentPracticeDistance(round, end)}M • TF ${S.setup.target}CM`}</b>
-          <small>${S.setup.practiceType !== "target" ? `CP ${completedCPCount(a, round)}/${S.setup.checkPoints || S.setup.ends}` : (S.setup.distanceMode === "multiple" ? `END ${end - currentDistanceBlock(round,end).start + 1}/${currentDistanceBlock(round,end).ends}` : `END ${end}/${S.setup.ends}`)} • ROUND ${round}/${S.setup.rounds}${S.setup.lane && S.session.lanes?.[a.name] ? ` • LANE ${esc(S.session.lanes[a.name])}` : ""}</small>
+          <small>${S.setup.practiceType !== "target" ? `CP ${completedCPCount(a, round)}/${S.setup.checkPoints || S.setup.ends}` : window.fixedRoundView?.() ? "" : (S.setup.distanceMode === "multiple" ? `END ${end - currentDistanceBlock(round,end).start + 1}/${currentDistanceBlock(round,end).ends}` : `END ${end}/${S.setup.ends}`)}${window.fixedRoundView?.() ? "" : " • "}ROUND ${round}/${S.setup.rounds}${S.setup.lane && S.session.lanes?.[a.name] ? ` • LANE ${esc(S.session.lanes[a.name])}` : ""}</small>
         </div>
 
         <button

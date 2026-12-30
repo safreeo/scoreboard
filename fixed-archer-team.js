@@ -5,6 +5,9 @@
   const t=(en,ms)=>bm()?ms:en;
   const fixed=s=>s?.fixedArcher?.version===1;
   const live=()=>fixed(S.session?.setup)&&fixed(S.setup);
+  // Only fixed-distance, one-End formats can use a single row for each Round.
+  const roundView=()=>live()&&Number(S.setup.ends)===1&&Number(S.setup.rounds)>1&&!S.setup.fixedArcher.sharedTimer;
+  window.fixedRoundView=roundView;
   const int=(v,min,max)=>Number.isInteger(Number(v))&&Number(v)>=min&&Number(v)<=max;
   const distances=s=>s.fixedArcher.distances;
   const dist=(s,a,i)=>Number(a?.fixedDistance||distances(s)[i%3]);
@@ -245,16 +248,40 @@
   // Keep a completed scorecard recoverable until the user actually saves it to history.
   const baseSave=saveUnfinished;saveUnfinished=function(){if(live()&&!S.session.savedToHistory){S.session.lastSaved=new Date().toISOString();put('as_unfinished_session',{setup:S.setup,session:S.session});return;}return baseSave();};
   const baseSubmit=submitCurrentEnd;submitCurrentEnd=function(){
+    if(roundView()&&editMode)return;
     if(live()&&!editMode){
       const r=currentRoundNo(),e=currentEndNo(),i=S.session.idx;
-      for(let prev=1;prev<r;prev++)if(!allArchersRoundComplete(prev))return alertUser(t('Complete previous rounds first.','Lengkapkan pusingan sebelumnya.'));
+      for(let prev=1;!roundView()&&prev<r;prev++)if(!allArchersRoundComplete(prev))return alertUser(t('Complete previous rounds first.','Lengkapkan pusingan sebelumnya.'));
       for(let prev=1;prev<e;prev++)if(S.session.archers.some(a=>!endLocked(a,r,prev)))return alertUser(t('Complete previous ends first.','Lengkapkan End sebelumnya.'));
       if(S.session.archers.slice(Math.floor(i/3)*3,i).some(a=>!endLocked(a,r,e)))return alertUser(t('Follow the shooting sequence shown in the setup.','Ikuti urutan panahan dalam tetapan.'));
     }
     return baseSubmit.apply(this,arguments);
   };
   // Advance within the same End across teams, then advance the End only after all teams submit.
+  function nextOpenRound(a,from=1){
+    for(let r=from;r<=S.setup.rounds;r++)if(!endLocked(a,r,1))return r;
+    for(let r=1;r<from;r++)if(!endLocked(a,r,1))return r;
+    return null;
+  }
+  function setRoundPosition(i,r){
+    const a=S.session.archers[i];S.session.idx=i;S.session.currentRound=r;S.session.currentEnd=1;
+    a.r=r;a.e=1;S.session.roundReady=false;selectedScoreCell=null;
+  }
+  function moveAfterRound(){
+    const as=S.session.archers,r=currentRoundNo(),idx=S.session.idx;
+    // Continue the usual rotation at this Round. When every archer is done,
+    // jump to the first incomplete Round automatically without a Finish Round dialog.
+    for(let offset=1;offset<=as.length;offset++){
+      const i=(idx+offset)%as.length;
+      if(!endLocked(as[i],r,1)){setRoundPosition(i,r);saveUnfinished();scoring();return;}
+    }
+    for(let rr=1;rr<=S.setup.rounds;rr++)for(let i=0;i<as.length;i++){
+      if(!endLocked(as[i],rr,1)){setRoundPosition(i,rr);saveUnfinished();scoring();return;}
+    }
+    setRoundPosition(idx,r);saveUnfinished();scoring();
+  }
   const baseMove=moveAfterSubmit;moveAfterSubmit=function(){
+    if(roundView())return moveAfterRound();
     if(!live()||teamCount(S.setup.fixedArcher)===1)return baseMove.apply(this,arguments);
     const r=currentRoundNo(),e=currentEndNo(),idx=S.session.idx,as=S.session.archers;
     as[idx].r=r;as[idx].e=nextSequentialEndForArcher(as[idx],r)||endsForRound(r);
@@ -268,9 +295,108 @@
     }else{S.session.currentEnd=endsForRound(r);}
     saveUnfinished();scoring();
   };
+  let roundDraft=null,lastGridSession=null,lastGridRound=null;
+  const baseGetEnd=getEnd;
+  const hasRoundDraft=()=>roundView()&&editMode&&roundDraft?.session===S.session&&roundDraft.archer===activeArcher()&&roundDraft.round===currentRoundNo();
+  getEnd=function(a,r,e){
+    if(hasRoundDraft()&&a===roundDraft.archer&&r===roundDraft.round&&e===1)return roundDraft.values;
+    return baseGetEnd.apply(this,arguments);
+  };
+  const baseScoring=scoring;scoring=function(){
+    if(roundView()){
+      // Also handles an unfinished session saved by an older build on the Round Ready screen.
+      S.session.roundReady=false;S.session.currentEnd=1;
+      if(S.session!==lastGridSession||currentRoundNo()!==lastGridRound){lastScoringEnd=null;lastGridSession=S.session;lastGridRound=currentRoundNo();}
+    }else{lastGridSession=null;lastGridRound=null;}
+    return baseScoring.apply(this,arguments);
+  };
+  function roundCumulative(a,r){let total=0;for(let i=1;i<=r;i++)total+=endTotal(a,i,1);return total;}
+  const baseGrid=scoreGrid;scoreGrid=function(a){
+    if(!roundView())return baseGrid.apply(this,arguments);
+    const active=currentRoundNo(),n=Number(S.setup.rounds),arrows=Number(S.setup.arrows);
+    const header='<div class="score-grid-header"><div class="score-end-head">R</div>'+Array.from({length:arrows},(_,i)=>'<div>'+(i+1)+'</div>').join('')+'<div title="'+t('Round total','Jumlah pusingan')+'">'+t('ROUND','ROUND')+'</div><div>'+t('TOTAL','JUMLAH')+'</div></div>';
+    const rows=Array.from({length:n},(_,i)=>{
+      const r=i+1,values=getEnd(a,r,1),locked=endLocked(a,r,1),current=r===active,editing=current&&hasRoundDraft();
+      const next=values.findIndex(v=>v==='');
+      const cells=Array.from({length:arrows},(_,ai)=>{
+        const v=values[ai]??'',selected=current&&((selectedScoreCell?.end===1&&selectedScoreCell.arrow===ai)||(!locked&&!editMode&&!selectedScoreCell&&next===ai));
+        return '<button type="button" class="score-cell '+scoreClass(v)+(selected?' selected':'')+'" aria-label="'+esc(t('Round ','Pusingan ')+r+' • '+t('Arrow ','Anak panah ')+(ai+1))+'" onclick="event.stopPropagation();fixedChooseRound('+r+','+ai+')">'+esc(v)+'</button>';
+      }).join('');
+      return '<div class="score-end-row fixed-round-row '+(current?'current ':'')+(locked?'locked ':'')+(editing?'editing':'')+'" data-round="'+r+'" onclick="fixedChooseRound('+r+')"><div class="end-number">'+r+'</div>'+cells+'<div class="end-total">'+(endHasScore(a,r,1)?endTotal(a,r,1):'')+'</div><div class="running-total">'+(endHasScore(a,r,1)?roundCumulative(a,r):'')+'</div></div>';
+    }).join('');
+    return '<div class="score-grid fixed-round-grid" style="--arrow-count:'+arrows+';">'+header+rows+'<div class="fixed-round-grand-total"><span>'+t('TOTAL SCORE','JUMLAH MATA')+'</span><strong>'+roundCumulative(a,n)+' / '+(n*arrows*maxPointForMatrix(S.setup.matrix))+'</strong></div></div>';
+  };
+  window.fixedChooseRound=function(r,arrow=null){
+    if(!roundView()||!int(r,1,S.setup.rounds))return;
+    r=Number(r);const a=activeArcher(),locked=endLocked(a,r,1);if(!a)return;
+    if(editMode){
+      if(!locked)return;
+      if(roundDraft&&roundDraft.round!==r&&editDirty&&!confirm(t('Discard unsaved edits?','Buang perubahan yang belum disimpan?')))return;
+      if(!roundDraft||roundDraft.round!==r||roundDraft.archer!==a){
+        roundDraft={session:S.session,archer:a,round:r,values:[...baseGetEnd(a,r,1)]};editDirty=false;
+      }
+      editEnd=1;
+    }else{
+      if(locked)return;
+      roundDraft=null;
+    }
+    setRoundPosition(S.session.idx,r);
+    if(arrow!==null&&int(arrow,0,S.setup.arrows-1))selectedScoreCell={end:1,arrow:Number(arrow)};
+    saveUnfinished();scoring();
+  };
+  const baseEdit=beginEditEnd;beginEditEnd=function(){
+    if(!roundView())return baseEdit.apply(this,arguments);
+    if(hasRoundDraft())return updateEditedEnd();
+    if(!activeArcher().locked.some(round=>round[0]))return;
+    roundDraft=null;editMode=true;editEnd=null;editDirty=false;selectedScoreCell=null;
+    saveUnfinished();scoring();
+  };
+  const baseEnter=enterScore;enterScore=function(){
+    if(roundView()&&editMode&&!hasRoundDraft())return;
+    return baseEnter.apply(this,arguments);
+  };
+  const baseUndo=undoArrow;undoArrow=function(){
+    if(roundView()&&editMode&&!hasRoundDraft())return;
+    return baseUndo.apply(this,arguments);
+  };
+  const baseUpdate=updateEditedEnd;updateEditedEnd=function(){
+    if(!roundView())return baseUpdate.apply(this,arguments);
+    if(!hasRoundDraft())return;
+    const r=currentRoundNo(),a=activeArcher();
+    if(!endComplete(a,r,1))return alertUser(t('Complete all arrows before updating this Round.','Lengkapkan semua anak panah sebelum mengemas kini Round ini.'));
+    a.scores[r-1][0]=[...roundDraft.values];
+    roundDraft=null;editMode=false;editEnd=null;editDirty=false;selectedScoreCell=null;
+    if(S.session.savedToHistory){
+      const index=S.history.findIndex(h=>h.id===S.session.id);
+      if(index>=0){
+        const previous=S.history[index],synced=JSON.parse(JSON.stringify(S.session));
+        delete synced.savedToHistory;synced.setup={...S.setup};synced.completedAt=previous.completedAt||new Date().toISOString();synced.title=previous.title||synced.title;synced.note=previous.note||synced.note||'';
+        S.history[index]=synced;save();
+      }
+    }
+    saveUnfinished();scoring();
+  };
+  const baseAction=scoreActionHTML;scoreActionHTML=function(a,r,e,complete,locked,roundComplete,sessionComplete){
+    if(!roundView())return baseAction.apply(this,arguments);
+    if(editMode){
+      if(!hasRoundDraft())return '<div class="score-locked-message">'+t('SELECT A SUBMITTED ROUND TO EDIT','PILIH ROUND YANG TELAH DIHANTAR UNTUK DIEDIT')+'</div>';
+      return '<button class="score-main-action update" onclick="updateEditedEnd()" '+(complete?'':'disabled')+'>'+t('UPDATE ROUND ','KEMAS KINI ROUND ')+r+'</button>';
+    }
+    if(sessionComplete)return baseAction.apply(this,arguments);
+    if(locked)return '<div class="score-locked-message">'+t('ROUND '+r+' SUBMITTED','ROUND '+r+' TELAH DIHANTAR')+'</div>';
+    return '<button class="score-main-action submit-end" onclick="submitCurrentEnd()" '+(complete?'':'disabled')+'>'+t('SUBMIT ROUND ','HANTAR ROUND ')+r+' ('+esc(a.name).toUpperCase()+')</button>';
+  };
   function fixedScoringEnd(r){return findNextOpenScoringPosition(r)?.end||endsForRound(r);}
   window.fixedSelectArcher=function(i){
-    if(!live()||teamCount(S.setup.fixedArcher)===1)return selectArcher(i);
+    if(!live())return selectArcher(i);
+    if(roundView()){
+      if(!S.session.archers[i])return;
+      if(editMode&&editDirty&&!confirm(t('Discard unsaved edits?','Buang perubahan yang belum disimpan?')))return;
+      roundDraft=null;editMode=false;editEnd=null;editDirty=false;
+      const a=S.session.archers[i],r=currentRoundNo();
+      setRoundPosition(i,!endLocked(a,r,1)?r:nextOpenRound(a,r)||r);saveUnfinished();scoring();return;
+    }
+    if(teamCount(S.setup.fixedArcher)===1)return selectArcher(i);
     if(!S.session.archers[i])return;
     if(editMode&&editDirty&&!confirm(t('Discard unsaved edits?','Buang perubahan yang belum disimpan?')))return;
     const r=currentRoundNo(),e=fixedScoringEnd(r);
@@ -282,8 +408,9 @@
     if(!live())return;
     const first=Number(index)*3;
     if(!S.session.archers[first])return;
-    const r=currentRoundNo(),e=fixedScoringEnd(r);
-    const available=S.session.archers.slice(first,first+3).findIndex(a=>!endLocked(a,r,e));
+    const r=currentRoundNo(),e=roundView()?1:fixedScoringEnd(r),group=S.session.archers.slice(first,first+3);
+    let available=group.findIndex(a=>!endLocked(a,r,e));
+    if(roundView()&&available<0)available=group.findIndex(a=>nextOpenRound(a,r)!==null);
     fixedSelectArcher(first+(available<0?0:available));
   };
   const baseTabs=archerTabs;archerTabs=function(){
@@ -344,5 +471,5 @@
     const s=h.setup,dt=shortDateTime(h.completedAt||h.date);
     w.document.write('<!doctype html><html><head><title>'+esc(t('Team Results','Keputusan Pasukan'))+'</title><style>@page{size:A4 landscape;margin:12mm}body{font:14px Arial;color:#111}h1,h2{text-align:center}table{width:100%;border-collapse:collapse;margin:8px 0 18px}td,th{border:1px solid #777;padding:5px;text-align:center}h3,h2{break-after:avoid}tr{break-inside:avoid}.fixed-team-total{font-size:18px;display:flex;justify-content:space-between}</style></head><body><h1>'+t('TEAM RESULTS','KEPUTUSAN PASUKAN')+'</h1><p>'+esc(dt.date+' • '+window.fixedTeamPresetText(s))+'</p>'+rankTable(h)+teamSections(h,false,true)+'<p>App: Scoreboard</p></body></html>');w.document.close();w.focus();setTimeout(()=>w.print(),150);
   };
-  const style=document.createElement('style');style.textContent='.fixed-team-count{margin:0 0 14px}.fixed-count-control{display:grid;grid-template-columns:52px 1fr 52px;align-items:center;border:1px solid #cbd5e1;border-radius:12px;overflow:hidden;min-height:48px}.fixed-count-control button{height:48px;border:0;background:#e7eef6;color:#0b2f5b;font-size:1.4rem;font-weight:850}.fixed-count-control button:disabled{opacity:.4}.fixed-count-control output{text-align:center;font-size:1.1rem;font-weight:800}.fixed-team-roster{display:grid;gap:14px}.fixed-team-roster:has(.fixed-team-card:nth-child(2)) .fixed-team-card{border:1px solid var(--line,#cbd5e1);border-radius:12px;padding:12px}.fixed-team-card h3{margin:0 0 10px;color:var(--navy);font-size:1rem}.fixed-archer-entry{position:relative;width:100%}.setup-page .fixed-archer-entry input{padding-right:50px!important}.setup-page .fixed-picker{position:absolute;z-index:2;right:1px;top:1px;bottom:1px;width:48px;display:flex;align-items:center;justify-content:center;padding:0!important;margin:0!important;border:0;border-left:1px solid #cbd5e1;border-radius:0 11px 11px 0;background:#eaf1f8;color:#0b2f5b;cursor:pointer;touch-action:manipulation;pointer-events:auto}.fixed-picker span{width:10px;height:10px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg) translateY(-3px);pointer-events:none}body.dark .setup-page .fixed-picker{background:#243449;color:#f8fafc;border-color:#475467}.fixed-roster-picker{display:flex;flex-direction:column;gap:10px}.fixed-roster-picker .fixed-picker-hint{margin:0;text-align:center;font-size:.86rem}.fixed-picker-search{width:100%;min-height:44px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:10px;font-size:16px}.fixed-picker-list{display:grid;gap:6px;max-height:48vh;overflow-y:auto;overscroll-behavior:contain;min-height:0}.fixed-picker-option{display:block;width:100%;min-height:46px;padding:10px 12px;text-align:left;white-space:normal;overflow-wrap:anywhere;color:var(--text,#102f50);background:var(--card,#fff);border:1px solid var(--line,#cbd5e1);border-radius:9px;font-size:1rem;font-weight:650;touch-action:manipulation;cursor:pointer}.fixed-picker-option.selected{border-color:#075a9c;background:#075a9c;color:#fff}.fixed-picker-empty{color:var(--text,#102f50);padding:12px 0}.fixed-roster-picker .fixed-picker-close{margin-top:4px}.fixed-scoring-team{display:flex;align-items:center;gap:8px;padding:5px 8px;background:var(--card,#fff);flex:0 0 auto}.fixed-scoring-team label{font-size:.8rem;font-weight:800}.fixed-scoring-team select{flex:1;min-width:0;min-height:32px;padding:4px 8px;border:1px solid var(--line,#cbd5e1);border-radius:8px;font-size:.85rem;font-weight:750}.fixed-team-ranking{margin:10px 0}.fixed-team-result{margin-top:12px}.setup-page .fixed-team-mode{grid-template-columns:1fr;margin:8px 0 14px}.setup-page .fixed-team-mode .distance-mode-btn{width:100%;white-space:normal!important}.fixed-team-name{display:block;margin:8px 0 12px}.fixed-team-names{display:grid;gap:10px}.setup-page .fixed-team-name input,.setup-page .fixed-team-names input{width:100%;border:1px solid #cbd5e1!important;border-radius:12px!important;box-shadow:none!important;padding:8px 12px;font-size:1rem;font-weight:500}.setup-page .fixed-team-name input:focus,.setup-page .fixed-team-names input:focus{outline:2px solid #0d6efd;outline-offset:1px}.fixed-team-hint{font-size:.86rem;margin:10px 0}.fixed-team-distances{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}.fixed-team-distances label{overflow-wrap:anywhere}.fixed-team-preview{margin-top:12px}.fixed-team-nav{grid-template-columns:1fr 1fr!important}.fixed-team-table th,.fixed-team-table td{padding:7px 5px;text-align:center;white-space:normal}.fixed-team-total{display:flex;flex-direction:column;align-items:center;gap:5px;margin:16px 0}.fixed-team-total strong{font-size:1.25rem}.fixed-team-actions{display:grid;gap:8px;margin-top:12px}#fixedTaamPreset{margin:8px 0}';document.head.appendChild(style);
+  const style=document.createElement('style');style.textContent='.compact-grid-scroll .fixed-round-grid .score-grid-header>div:nth-last-child(2){font-size:.68rem!important;white-space:nowrap}.fixed-round-grand-total{display:flex;align-items:center;justify-content:space-between;margin:8px 4px 12px;padding:10px 12px;border-radius:9px;background:#075a9c;color:#fff;font-size:.88rem;font-weight:850}.fixed-round-grand-total strong{font-size:1.05rem}.fixed-team-count{margin:0 0 14px}.fixed-count-control{display:grid;grid-template-columns:52px 1fr 52px;align-items:center;border:1px solid #cbd5e1;border-radius:12px;overflow:hidden;min-height:48px}.fixed-count-control button{height:48px;border:0;background:#e7eef6;color:#0b2f5b;font-size:1.4rem;font-weight:850}.fixed-count-control button:disabled{opacity:.4}.fixed-count-control output{text-align:center;font-size:1.1rem;font-weight:800}.fixed-team-roster{display:grid;gap:14px}.fixed-team-roster:has(.fixed-team-card:nth-child(2)) .fixed-team-card{border:1px solid var(--line,#cbd5e1);border-radius:12px;padding:12px}.fixed-team-card h3{margin:0 0 10px;color:var(--navy);font-size:1rem}.fixed-archer-entry{position:relative;width:100%}.setup-page .fixed-archer-entry input{padding-right:50px!important}.setup-page .fixed-picker{position:absolute;z-index:2;right:1px;top:1px;bottom:1px;width:48px;display:flex;align-items:center;justify-content:center;padding:0!important;margin:0!important;border:0;border-left:1px solid #cbd5e1;border-radius:0 11px 11px 0;background:#eaf1f8;color:#0b2f5b;cursor:pointer;touch-action:manipulation;pointer-events:auto}.fixed-picker span{width:10px;height:10px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg) translateY(-3px);pointer-events:none}body.dark .setup-page .fixed-picker{background:#243449;color:#f8fafc;border-color:#475467}.fixed-roster-picker{display:flex;flex-direction:column;gap:10px}.fixed-roster-picker .fixed-picker-hint{margin:0;text-align:center;font-size:.86rem}.fixed-picker-search{width:100%;min-height:44px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:10px;font-size:16px}.fixed-picker-list{display:grid;gap:6px;max-height:48vh;overflow-y:auto;overscroll-behavior:contain;min-height:0}.fixed-picker-option{display:block;width:100%;min-height:46px;padding:10px 12px;text-align:left;white-space:normal;overflow-wrap:anywhere;color:var(--text,#102f50);background:var(--card,#fff);border:1px solid var(--line,#cbd5e1);border-radius:9px;font-size:1rem;font-weight:650;touch-action:manipulation;cursor:pointer}.fixed-picker-option.selected{border-color:#075a9c;background:#075a9c;color:#fff}.fixed-picker-empty{color:var(--text,#102f50);padding:12px 0}.fixed-roster-picker .fixed-picker-close{margin-top:4px}.fixed-scoring-team{display:flex;align-items:center;gap:8px;padding:5px 8px;background:var(--card,#fff);flex:0 0 auto}.fixed-scoring-team label{font-size:.8rem;font-weight:800}.fixed-scoring-team select{flex:1;min-width:0;min-height:32px;padding:4px 8px;border:1px solid var(--line,#cbd5e1);border-radius:8px;font-size:.85rem;font-weight:750}.fixed-team-ranking{margin:10px 0}.fixed-team-result{margin-top:12px}.setup-page .fixed-team-mode{grid-template-columns:1fr;margin:8px 0 14px}.setup-page .fixed-team-mode .distance-mode-btn{width:100%;white-space:normal!important}.fixed-team-name{display:block;margin:8px 0 12px}.fixed-team-names{display:grid;gap:10px}.setup-page .fixed-team-name input,.setup-page .fixed-team-names input{width:100%;border:1px solid #cbd5e1!important;border-radius:12px!important;box-shadow:none!important;padding:8px 12px;font-size:1rem;font-weight:500}.setup-page .fixed-team-name input:focus,.setup-page .fixed-team-names input:focus{outline:2px solid #0d6efd;outline-offset:1px}.fixed-team-hint{font-size:.86rem;margin:10px 0}.fixed-team-distances{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}.fixed-team-distances label{overflow-wrap:anywhere}.fixed-team-preview{margin-top:12px}.fixed-team-nav{grid-template-columns:1fr 1fr!important}.fixed-team-table th,.fixed-team-table td{padding:7px 5px;text-align:center;white-space:normal}.fixed-team-total{display:flex;flex-direction:column;align-items:center;gap:5px;margin:16px 0}.fixed-team-total strong{font-size:1.25rem}.fixed-team-actions{display:grid;gap:8px;margin-top:12px}#fixedTaamPreset{margin:8px 0}';document.head.appendChild(style);
 })();
