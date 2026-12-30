@@ -6175,6 +6175,7 @@ function historyDistances() {
   S.history.forEach(h => {
     const setup = h?.setup || {};
 
+    if (setup.fixedArcher?.version === 1) { values.push(...setup.fixedArcher.distances.map(Number)); return; }
     // Single-distance sessions.
     const single = Number(setup.distance);
     if (single) values.push(single);
@@ -6243,11 +6244,12 @@ function filteredHistory() {
           const setup = h.setup || {};
           const sessionDistances = [];
 
+          if (setup.fixedArcher?.version === 1) { sessionDistances.push(...setup.fixedArcher.distances.map(Number)); }
           const singleDistance = Number(setup.distance);
           if (singleDistance) sessionDistances.push(singleDistance);
 
           const multiDistances =
-            setup.multi?.distances ||
+            (setup.fixedArcher?.version === 1 ? [] : setup.multi?.distances) ||
             h.multi?.distances ||
             [];
 
@@ -6385,7 +6387,7 @@ function historyListHTML() {
                 <b>
                   ${h.setup?.practiceType && h.setup.practiceType !== "target"
                     ? `${String(h.setup.practiceType).toUpperCase()} GAME`
-                    : `${h.setup?.distanceMode === "multiple" ? resultDistanceText(h.setup) : `${h.setup?.distance || "-"}M`} • TF ${h.setup?.target || "-"}CM`}
+                    : `${(h.setup?.fixedArcher?.version === 1 || h.setup?.distanceMode === "multiple") ? resultDistanceText(h.setup) : `${h.setup?.distance || "-"}M`} • TF ${h.setup?.target || "-"}CM`}
                 </b>
 
                 <span>
@@ -6400,7 +6402,7 @@ function historyListHTML() {
               <div class="history-result">
 
                 <b>
-                  ${leader ? `${leader.metrics.total} pts` : "-"}
+                  ${h.setup?.fixedArcher?.version === 1 ? `${esc(h.setup.fixedArcher.teamName)} • ${fixedTeamTotal(h)} pts` : leader ? `${leader.metrics.total} pts` : "-"}
                 </b>
 
                 ${!h.note ? `<div class="history-note-actions"><button class="history-note-inline" onclick="event.stopPropagation(); editHistoryNote(${index})">📝 ADD NOTE</button></div>` : ``}
@@ -8657,7 +8659,7 @@ function personalBestHTML(
     const metric = profileScoreForSession(h, profileArcher);
     if (!metric) return;
 
-    const distance = Number(setup.distance) || 0;
+    const distance = Number(setup.fixedArcher?.version === 1 ? (archer.fixedDistance || setup.fixedArcher.distances[h.archers.indexOf(archer)]) : setup.distance) || 0;
     if (!distance) return;
 
     const current = best.get(distance);
@@ -10385,7 +10387,8 @@ function exportSelectedExcel() {
       resultFormatLines(setup).forEach((line, i) => rows.push([`Round ${i + 1}`, String(line).replace(/\s+-\s+/g, " → ")]));
       rows.push(["Arrows / End", setup.arrows]);
     } else {
-      rows.push(["Distance", `${setup.distance}m`, "Target Face", `${setup.target}cm`, "Matrix", setup.matrix]);
+      rows.push(["Distance", resultDistanceText(setup), "Target Face", `${setup.target}cm`, "Matrix", setup.matrix]);
+      if (setup.fixedArcher?.version === 1) rows.push(["Team", setup.fixedArcher.teamName, "Team Score", fixedTeamTotal(h)]);
       rows.push(["Format", `${setup.arrows}A × ${setup.ends}E × ${setup.rounds}R`]);
     }
     if (setup.lane && laneValues.length) rows.push(["Lane", laneValues.join(", ")]);
@@ -10412,7 +10415,7 @@ function exportSelectedExcel() {
           let distanceLabel = "";
           if (isGame) distanceLabel = `${setup.gameMinDistance || 5}~${setup.gameMaxDistance || 30}m`;
           else if (isMulti) distanceLabel = `${currentPracticeDistanceForSetup(setup, r+1, e+1)}m`;
-          else distanceLabel = `${setup.distance}m`;
+          else distanceLabel = setup.fixedArcher?.version === 1 ? `${archer.fixedDistance || setup.fixedArcher.distances[archerIndex]}m` : `${setup.distance}m`;
           rows.push([r+1, distanceLabel, e+1, ...Array.from({length:maxArrows},(_,i)=>vals[i] || ""), endTotal, cumulative]);
         }
       }

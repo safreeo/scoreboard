@@ -61,6 +61,7 @@
     rows.forEach((row,i)=>{
       const p=S.presets[i], label=row.querySelector('.preset-select small');
       if(!p||!label)return;
+      if(p.fixedArcher?.version===1 && typeof window.fixedTeamPresetText==='function'){const summary=window.fixedTeamPresetText(p);if(label.textContent.trim()!==summary)label.textContent=summary;return;}
       const type=String(p.practiceType||'target').toLowerCase();
       const game=type==='3d'||type==='2d';
       const m=p.multi||{};

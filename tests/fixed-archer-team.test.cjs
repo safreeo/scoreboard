@@ -1,0 +1,46 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert'),path=require('path');
+process.chdir(path.resolve(__dirname,'..'));
+const memory=new Map(),elements=new Map();
+const doc={getElementById:id=>elements.get(id)||null,querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){},createElement:()=>({}),head:{appendChild(){}},body:{appendChild(){}}};
+const sandbox={console,document:doc,localStorage:{getItem:k=>memory.get(k)||null,setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k)},window:null,navigator:{},location:{},history:{},alert:msg=>{sandbox.lastAlert=msg},confirm:()=>true,requestAnimationFrame:()=>{},setTimeout,clearTimeout,queueMicrotask,scrollY:0,addEventListener(){}};sandbox.window=sandbox;
+vm.createContext(sandbox);
+let app=fs.readFileSync('app.js','utf8').replace('initialiseApp();\n/* R157','/* R157');
+vm.runInContext(app,sandbox);
+const run=code=>vm.runInContext(code,sandbox);
+run("setup=()=>{}; scoring=()=>{}; captureLocation=()=>{}; page=(html,view)=>{window.rendered=html;currentView=view}; S.gps=false;");
+vm.runInContext(fs.readFileSync('fixed-archer-team.js','utf8'),sandbox);
+(async()=>{
+ run("S.setup={...DEFAULT_SETUP,mode:'team'}; S.active=['A','B','C']; fixedTeamApply(true)");
+ assert.equal(run("S.setup.rounds"),5);assert.equal(run("S.setup.matrix"),'5-1');
+ assert.equal(run("S.setup.target"),80);assert.equal(run("S.setup.ends"),1);
+ assert(run("formatFieldsHTML().includes('fixedDistance2')"));
+ run("S.setup.fixedArcher.teamName='Assafra A';");
+ await run("startSession()");
+ assert.equal(run("S.session.archers.length"),3);assert.equal(run("S.timer.shoot"),120);
+ assert.equal(run("currentPracticeDistance()"),30);
+ // An attempt to submit 40m before 30m is rejected.
+ run("selectArcher(1);getEnd(activeArcher(),1,1).fill('5');submitCurrentEnd()");
+ assert(!run("endLocked(activeArcher(),1,1)"));
+ run("selectArcher(0)");
+ for(let r=1;r<=5;r++){
+   for(let i=0;i<3;i++){
+     assert.equal(run("S.session.idx"),i);
+     assert.equal(run("currentPracticeDistance()"),30+10*i);
+     run("getEnd(activeArcher(),currentRoundNo(),currentEndNo()).fill('5');submitCurrentEnd()");
+     assert(run("endLocked(S.session.archers["+i+"],"+r+",1)"));
+   }
+   if(r<5)run("finishRound();startNextRound()");
+ }
+ assert.equal(run("fixedTeamTotal(S.session)"),450);assert(run("allSessionComplete()"));
+ assert(run("getUnfinished().session.setup.fixedArcher.teamName==='Assafra A'"));
+ run("summary()");assert(sandbox.rendered.includes("450 / 450"));assert(sandbox.rendered.includes("50m"));
+ run("finishSession()");assert(run("S.history.length===1&&getUnfinished()===null"));
+ assert(sandbox.rendered.includes("450 / 450"));
+ assert.equal(run("currentView"),"detail");
+ run("historyFilters={archer:'ALL',distance:'50',period:'ALL',matrix:'ALL'}");
+ assert(run("historyDistances().includes(50)"));
+ // Non-team practice still delegates to original functions.
+ run("S.session=null;S.setup={...DEFAULT_SETUP,mode:'team'};S.active=['A','B','C'];fixedTeamApply(true);setDistanceMode('single')");
+ assert(!run("S.setup.fixedArcher"));
+ console.log("PASS: preset, 5-1, 120s, fixed distances, sequence validation, 15 End submissions, 450 total, history, unfinished recovery, mode exit");
+})().catch(e=>{console.error(e);process.exitCode=1});
