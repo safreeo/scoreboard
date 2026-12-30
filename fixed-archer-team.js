@@ -43,14 +43,62 @@
     f.teamCount=n;setTeamNames(Array.from({length:n},(_,i)=>labels[i]||''));setSlots(Array.from({length:n*3},(_,i)=>names[i]||''));
     preserveNextScrollY=window.scrollY;setup();
   };
+  // Use a real tap target and in-app picker: native selects hidden over inputs
+  // can fail to open on mobile PWAs, particularly when the active pool is empty.
+  function pickerNames(){
+    const seen=new Set();
+    return [...S.active,...S.archers].filter(n=>{
+      const key=String(n||'').trim().toLowerCase();
+      if(!key||seen.has(key))return false;
+      seen.add(key);return true;
+    });
+  }
   window.fixedPickArcher=function(i,name){
-    if(!fixed(S.setup)||!name||!S.active.includes(name))return;
+    if(!fixed(S.setup)||!name||!pickerNames().includes(name))return;
     const el=document.getElementById('fixedArcherName'+i);
-    if(el){el.value=name;syncSetup();if(S.setup.lane||S.setup.group)toggleSetupLocationOption();}
+    if(!el)return;
+    el.value=name;
+    if(!S.active.includes(name))S.active.push(name);
+    syncSetup();
+    if(S.setup.lane||S.setup.group)toggleSetupLocationOption();
+  };
+  window.fixedOpenArcherPicker=function(i){
+    if(!fixed(S.setup)||!document.getElementById('fixedArcherName'+i))return;
+    syncSetup();
+    document.getElementById('fixedArcherPickerDialog')?.remove();
+    const names=pickerNames(),current=document.getElementById('fixedArcherName'+i).value.trim();
+    const overlay=document.createElement('div');
+    overlay.id='fixedArcherPickerDialog';overlay.className='modal-overlay';
+    const card=document.createElement('section');
+    card.className='modal-card fixed-roster-picker';
+    card.setAttribute('role','dialog');card.setAttribute('aria-modal','true');card.setAttribute('aria-labelledby','fixedPickerTitle');
+    const title=document.createElement('h3');title.id='fixedPickerTitle';
+    title.textContent=t('Select Archer','Pilih Pemanah');
+    const hint=document.createElement('p');hint.className='fixed-picker-hint';
+    hint.textContent=archerLabel(i%3,S.setup.fixedArcher.distances[i%3])+' • '+teamLabel(S.setup.fixedArcher,Math.floor(i/3));
+    const search=document.createElement('input');search.type='search';search.className='fixed-picker-search';search.placeholder=t('Search archer name','Cari nama pemanah');search.setAttribute('aria-label',search.placeholder);
+    const list=document.createElement('div');list.className='fixed-picker-list';
+    const close=document.createElement('button');close.type='button';close.className='btn soft full fixed-picker-close';close.textContent=t('Cancel','Batal');
+    const dismiss=()=>{overlay.remove();document.getElementById('fixedPickerButton'+i)?.focus({preventScroll:true});};
+    function paint(){
+      list.replaceChildren();
+      const q=search.value.trim().toLowerCase();
+      const filtered=names.filter(n=>n.toLowerCase().includes(q));
+      if(!filtered.length){const message=document.createElement('p');message.className='fixed-picker-empty';message.textContent=names.length?t('No matching archer. You can type the name in the archer field.','Tiada nama sepadan. Anda boleh taip nama dalam kotak pemanah.'):t('No saved archers. Type the name in the archer field.','Tiada pemanah dalam senarai. Taip nama dalam kotak pemanah.');list.appendChild(message);return;}
+      for(const name of filtered){
+        const button=document.createElement('button');button.type='button';button.className='fixed-picker-option'+(name===current?' selected':'');
+        button.textContent=name;
+        button.onclick=()=>{fixedPickArcher(i,name);dismiss();};
+        list.appendChild(button);
+      }
+    }
+    search.addEventListener('input',paint);close.onclick=dismiss;
+    overlay.addEventListener('click',e=>{if(e.target===overlay)dismiss();});
+    overlay.addEventListener('keydown',e=>{if(e.key==='Escape')dismiss();});
+    card.appendChild(title);card.appendChild(hint);if(names.length>5)card.appendChild(search);card.appendChild(list);card.appendChild(close);overlay.appendChild(card);paint();document.body.appendChild(overlay);
   };
   function picker(i){
-    const options=S.active.map(n=>'<option value="'+esc(n)+'">'+esc(n)+'</option>').join('');
-    return '<div class="fixed-picker"><select aria-label="'+esc(t('Choose active archer','Pilih pemanah aktif'))+'" '+(!options?'disabled':'')+' onchange="fixedPickArcher('+i+',this.value);this.selectedIndex=0"><option value="" selected disabled>'+t('Select active archer','Pilih pemanah aktif')+'</option>'+options+'</select><span aria-hidden="true"></span></div>';
+    return '<button type="button" id="fixedPickerButton'+i+'" class="fixed-picker" aria-label="'+esc(t('Choose archer from list','Pilih pemanah daripada senarai'))+'" aria-haspopup="dialog" onclick="fixedOpenArcherPicker('+i+')"><span aria-hidden="true"></span></button>';
   }
   const lockedCount=(a,s)=>Array.from({length:s.rounds},(_,r)=>Array.from({length:s.ends},(_,e)=>!!a.locked?.[r]?.[e]).filter(Boolean).length).reduce((x,y)=>x+y,0);
   function roundScore(a,s,r,submittedOnly){
@@ -79,7 +127,7 @@
       '<div class="fixed-team-roster">'+labels.map((label,j)=>'<div class="fixed-team-card">'+(nTeams>1?'<h3>'+t('Team ','Pasukan ')+(j+1)+'</h3>':'')+
         '<div class="setup-field fixed-team-name"><label for="'+teamInputId(j)+'">'+t('Team Name','Nama Pasukan')+'</label><input type="text" id="'+teamInputId(j)+'" maxlength="80" value="'+esc(label)+'" placeholder="'+t('Enter team name','Masukkan nama pasukan')+'"></div>'+
         '<div class="fixed-team-names">'+names.slice(j*3,j*3+3).map((name,i)=>{const k=j*3+i;return '<div class="setup-field"><label class="fixed-team-slot-label" for="fixedArcherName'+k+'">'+esc(archerLabel(i,f.distances[i]))+'</label><div class="fixed-archer-entry"><input type="text" id="fixedArcherName'+k+'" maxlength="80" value="'+esc(name)+'" placeholder="'+t('Enter archer name','Masukkan nama pemanah')+'">'+picker(k)+'</div></div>';}).join('')+'</div></div>').join('')+'</div>'+
-      '<div class="fixed-team-hint">'+t('Choose from Active Archers using the dropdown, or type a name. Each team needs three different archers.','Pilih daripada Pemanah Aktif menggunakan senarai juntai bawah, atau taip nama. Setiap pasukan memerlukan tiga pemanah berlainan.')+'</div>'+
+      '<div class="fixed-team-hint">'+t('Choose a name from the archer list using the dropdown, or type a name. Each team needs three different archers.','Pilih nama daripada senarai pemanah menggunakan senarai juntai bawah, atau taip nama. Setiap pasukan memerlukan tiga pemanah berlainan.')+'</div>'+
       '<div class="fixed-team-distances">'+f.distances.map((d,i)=>'<div class="setup-field"><label class="fixed-team-distance-label" for="fixedDistance'+i+'">'+esc((nTeams===1&&names[i])||t('Archer ','Pemanah ')+(i+1))+'</label><div class="input-unit"><input id="fixedDistance'+i+'" type="number" min="1" max="200" value="'+esc(d)+'"></div></div>').join('')+'</div>'+
       '<div class="setup-format-grid">'+numField(t('Target Face (cm)','Muka Sasaran (cm)'),'target',S.setup.target)+numField(t('Rounds','Pusingan'),'rounds',S.setup.rounds)+numField(t('Ends / Round','End / Pusingan'),'ends',S.setup.ends)+numField(t('Arrows / End','Anak Panah / End'),'arrows',S.setup.arrows)+numField((f.sharedTimer?t('Shared Team Time / End (sec)','Masa Bersama Pasukan / End (s)'):t('Time / End (sec)','Masa / End (s)')),'fixedTeamTime',f.time)+'</div>'+
       '<div class="multi-preview fixed-team-preview" id="fixedTeamPreview"></div>';
@@ -296,5 +344,5 @@
     const s=h.setup,dt=shortDateTime(h.completedAt||h.date);
     w.document.write('<!doctype html><html><head><title>'+esc(t('Team Results','Keputusan Pasukan'))+'</title><style>@page{size:A4 landscape;margin:12mm}body{font:14px Arial;color:#111}h1,h2{text-align:center}table{width:100%;border-collapse:collapse;margin:8px 0 18px}td,th{border:1px solid #777;padding:5px;text-align:center}h3,h2{break-after:avoid}tr{break-inside:avoid}.fixed-team-total{font-size:18px;display:flex;justify-content:space-between}</style></head><body><h1>'+t('TEAM RESULTS','KEPUTUSAN PASUKAN')+'</h1><p>'+esc(dt.date+' • '+window.fixedTeamPresetText(s))+'</p>'+rankTable(h)+teamSections(h,false,true)+'<p>App: Scoreboard</p></body></html>');w.document.close();w.focus();setTimeout(()=>w.print(),150);
   };
-  const style=document.createElement('style');style.textContent='.fixed-team-count{margin:0 0 14px}.fixed-count-control{display:grid;grid-template-columns:52px 1fr 52px;align-items:center;border:1px solid #cbd5e1;border-radius:12px;overflow:hidden;min-height:48px}.fixed-count-control button{height:48px;border:0;background:#e7eef6;color:#0b2f5b;font-size:1.4rem;font-weight:850}.fixed-count-control button:disabled{opacity:.4}.fixed-count-control output{text-align:center;font-size:1.1rem;font-weight:800}.fixed-team-roster{display:grid;gap:14px}.fixed-team-roster:has(.fixed-team-card:nth-child(2)) .fixed-team-card{border:1px solid var(--line,#cbd5e1);border-radius:12px;padding:12px}.fixed-team-card h3{margin:0 0 10px;color:var(--navy);font-size:1rem}.fixed-archer-entry{position:relative;width:100%}.setup-page .fixed-archer-entry input{padding-right:50px!important}.fixed-picker{position:absolute;right:1px;top:1px;bottom:1px;width:44px;border-left:1px solid #cbd5e1}.setup-page .fixed-picker select{position:absolute;inset:0;width:100%;height:100%!important;min-height:0!important;margin:0!important;border:0!important;border-radius:0 11px 11px 0!important;padding:0!important;appearance:none;background:transparent!important;color:transparent!important;box-shadow:none!important;cursor:pointer}.fixed-picker select option{color:#102f50;background:#fff}.fixed-picker span{position:absolute;pointer-events:none;width:9px;height:9px;border:solid #0b2f5b;border-width:0 2px 2px 0;transform:rotate(45deg);left:17px;top:calc(50% - 6px)}body.dark .fixed-picker span{border-color:#f8fafc}.fixed-picker:has(select:disabled){opacity:.4}.fixed-scoring-team{display:flex;align-items:center;gap:8px;padding:5px 8px;background:var(--card,#fff);flex:0 0 auto}.fixed-scoring-team label{font-size:.8rem;font-weight:800}.fixed-scoring-team select{flex:1;min-width:0;min-height:32px;padding:4px 8px;border:1px solid var(--line,#cbd5e1);border-radius:8px;font-size:.85rem;font-weight:750}.fixed-team-ranking{margin:10px 0}.fixed-team-result{margin-top:12px}.setup-page .fixed-team-mode{grid-template-columns:1fr;margin:8px 0 14px}.setup-page .fixed-team-mode .distance-mode-btn{width:100%;white-space:normal!important}.fixed-team-name{display:block;margin:8px 0 12px}.fixed-team-names{display:grid;gap:10px}.setup-page .fixed-team-name input,.setup-page .fixed-team-names input{width:100%;border:1px solid #cbd5e1!important;border-radius:12px!important;box-shadow:none!important;padding:8px 12px;font-size:1rem;font-weight:500}.setup-page .fixed-team-name input:focus,.setup-page .fixed-team-names input:focus{outline:2px solid #0d6efd;outline-offset:1px}.fixed-team-hint{font-size:.86rem;margin:10px 0}.fixed-team-distances{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}.fixed-team-distances label{overflow-wrap:anywhere}.fixed-team-preview{margin-top:12px}.fixed-team-nav{grid-template-columns:1fr 1fr!important}.fixed-team-table th,.fixed-team-table td{padding:7px 5px;text-align:center;white-space:normal}.fixed-team-total{display:flex;flex-direction:column;align-items:center;gap:5px;margin:16px 0}.fixed-team-total strong{font-size:1.25rem}.fixed-team-actions{display:grid;gap:8px;margin-top:12px}#fixedTaamPreset{margin:8px 0}';document.head.appendChild(style);
+  const style=document.createElement('style');style.textContent='.fixed-team-count{margin:0 0 14px}.fixed-count-control{display:grid;grid-template-columns:52px 1fr 52px;align-items:center;border:1px solid #cbd5e1;border-radius:12px;overflow:hidden;min-height:48px}.fixed-count-control button{height:48px;border:0;background:#e7eef6;color:#0b2f5b;font-size:1.4rem;font-weight:850}.fixed-count-control button:disabled{opacity:.4}.fixed-count-control output{text-align:center;font-size:1.1rem;font-weight:800}.fixed-team-roster{display:grid;gap:14px}.fixed-team-roster:has(.fixed-team-card:nth-child(2)) .fixed-team-card{border:1px solid var(--line,#cbd5e1);border-radius:12px;padding:12px}.fixed-team-card h3{margin:0 0 10px;color:var(--navy);font-size:1rem}.fixed-archer-entry{position:relative;width:100%}.setup-page .fixed-archer-entry input{padding-right:50px!important}.setup-page .fixed-picker{position:absolute;z-index:2;right:1px;top:1px;bottom:1px;width:48px;display:flex;align-items:center;justify-content:center;padding:0!important;margin:0!important;border:0;border-left:1px solid #cbd5e1;border-radius:0 11px 11px 0;background:#eaf1f8;color:#0b2f5b;cursor:pointer;touch-action:manipulation;pointer-events:auto}.fixed-picker span{width:10px;height:10px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg) translateY(-3px);pointer-events:none}body.dark .setup-page .fixed-picker{background:#243449;color:#f8fafc;border-color:#475467}.fixed-roster-picker{display:flex;flex-direction:column;gap:10px}.fixed-roster-picker .fixed-picker-hint{margin:0;text-align:center;font-size:.86rem}.fixed-picker-search{width:100%;min-height:44px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:10px;font-size:16px}.fixed-picker-list{display:grid;gap:6px;max-height:48vh;overflow-y:auto;overscroll-behavior:contain;min-height:0}.fixed-picker-option{display:block;width:100%;min-height:46px;padding:10px 12px;text-align:left;white-space:normal;overflow-wrap:anywhere;color:var(--text,#102f50);background:var(--card,#fff);border:1px solid var(--line,#cbd5e1);border-radius:9px;font-size:1rem;font-weight:650;touch-action:manipulation;cursor:pointer}.fixed-picker-option.selected{border-color:#075a9c;background:#075a9c;color:#fff}.fixed-picker-empty{color:var(--text,#102f50);padding:12px 0}.fixed-roster-picker .fixed-picker-close{margin-top:4px}.fixed-scoring-team{display:flex;align-items:center;gap:8px;padding:5px 8px;background:var(--card,#fff);flex:0 0 auto}.fixed-scoring-team label{font-size:.8rem;font-weight:800}.fixed-scoring-team select{flex:1;min-width:0;min-height:32px;padding:4px 8px;border:1px solid var(--line,#cbd5e1);border-radius:8px;font-size:.85rem;font-weight:750}.fixed-team-ranking{margin:10px 0}.fixed-team-result{margin-top:12px}.setup-page .fixed-team-mode{grid-template-columns:1fr;margin:8px 0 14px}.setup-page .fixed-team-mode .distance-mode-btn{width:100%;white-space:normal!important}.fixed-team-name{display:block;margin:8px 0 12px}.fixed-team-names{display:grid;gap:10px}.setup-page .fixed-team-name input,.setup-page .fixed-team-names input{width:100%;border:1px solid #cbd5e1!important;border-radius:12px!important;box-shadow:none!important;padding:8px 12px;font-size:1rem;font-weight:500}.setup-page .fixed-team-name input:focus,.setup-page .fixed-team-names input:focus{outline:2px solid #0d6efd;outline-offset:1px}.fixed-team-hint{font-size:.86rem;margin:10px 0}.fixed-team-distances{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}.fixed-team-distances label{overflow-wrap:anywhere}.fixed-team-preview{margin-top:12px}.fixed-team-nav{grid-template-columns:1fr 1fr!important}.fixed-team-table th,.fixed-team-table td{padding:7px 5px;text-align:center;white-space:normal}.fixed-team-total{display:flex;flex-direction:column;align-items:center;gap:5px;margin:16px 0}.fixed-team-total strong{font-size:1.25rem}.fixed-team-actions{display:grid;gap:8px;margin-top:12px}#fixedTaamPreset{margin:8px 0}';document.head.appendChild(style);
 })();

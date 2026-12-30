@@ -2,7 +2,10 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert'),path=require('p
 process.chdir(path.resolve(__dirname,'..'));
 const memory=new Map(),elements=new Map(),timerRoot={nodes:new Map(),querySelector(s){if(!this.nodes.has(s))this.nodes.set(s,{textContent:'',dataset:{},onclick:null});return this.nodes.get(s)},querySelectorAll(){return []}};
 elements.set('app',{innerHTML:''});elements.set('archerName',{value:'Archer A'});
-const doc={getElementById:id=>elements.get(id)||null,querySelector:s=>s==='.r106-timer'?timerRoot:null,querySelectorAll:()=>[],addEventListener(){},createElement:()=>({}),head:{appendChild(){}},body:{appendChild(){}}};
+function node(tag){
+ return {tag,children:[],value:'',textContent:'',className:'',attributes:{},listeners:{},appendChild(child){this.children.push(child);return child;},replaceChildren(){this.children=[];},setAttribute(k,v){this.attributes[k]=v;},addEventListener(k,v){this.listeners[k]=v;},remove(){if(this.id)elements.delete(this.id);},focus(){}};
+}
+const doc={getElementById:id=>elements.get(id)||null,querySelector:s=>s==='.r106-timer'?timerRoot:null,querySelectorAll:()=>[],addEventListener(){},createElement:node,head:{appendChild(){}},body:{appendChild(el){if(el.id)elements.set(el.id,el);}}};
 let tick=null;
 const sandbox={console,document:doc,localStorage:{getItem:k=>memory.get(k)||null,setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k)},window:null,navigator:{},location:{},history:{},alert:msg=>{sandbox.lastAlert=msg},confirm:()=>true,requestAnimationFrame:()=>{},setTimeout:()=>{},clearTimeout(){},setInterval(fn){tick=fn;return 1},clearInterval(){tick=null},queueMicrotask,scrollY:0,addEventListener(){}};sandbox.window=sandbox;vm.createContext(sandbox);
 const run=code=>vm.runInContext(code,sandbox);
@@ -76,14 +79,38 @@ const call=fn=>fn({preventDefault(){},stopPropagation(){}});
  assert.equal(run("S.active.length"),10);
  const rosterHTML=run("formatFieldsHTML()");
  assert.equal((rosterHTML.match(/class="fixed-picker"/g)||[]).length,9);
- assert(rosterHTML.includes('<option value="Reserve">Reserve</option>'));
- assert(!rosterHTML.includes('<option value="Inactive">Inactive</option>'));
+ assert(rosterHTML.includes('onclick="fixedOpenArcherPicker(8)"'));
+ assert(!rosterHTML.includes('<select aria-label="Choose active archer"'));
  assert(rosterHTML.includes('id="fixedTeamName2"')&&rosterHTML.includes('id="fixedArcherName8"'));
  for(let i=0;i<3;i++)elements.set(i?'fixedTeamName'+i:'fixedTeamName',{value:['Alpha','Bravo','Charlie'][i]});
  const names=['A1','A2','A3','B1','B2','B3','C1','C2','C3'];
  for(let i=0;i<9;i++)elements.set('fixedArcherName'+i,{value:names[i]});
- run("fixedPickArcher(8,'Reserve')");assert.equal(elements.get('fixedArcherName8').value,'Reserve');
- run("fixedPickArcher(8,'Inactive')");assert.equal(elements.get('fixedArcherName8').value,'Reserve');
+ // Exercise a real button's bound click callback, including live search and
+ // a saved (but not yet active) name. The popup is independent of native selects.
+ run("fixedOpenArcherPicker(8)");
+ let dialog=elements.get('fixedArcherPickerDialog'),card=dialog.children[0];
+ let list=card.children.find(n=>n.className==='fixed-picker-list');
+ assert.equal(list.children.length,11);
+ assert.equal(list.children[0].textContent,'A1');
+ assert.equal(list.children[10].textContent,'Inactive');
+ const search=card.children.find(n=>n.className==='fixed-picker-search');
+ search.value='reserve';search.listeners.input();assert.equal(list.children.length,1);list.children[0].onclick();
+ assert.equal(elements.get('fixedArcherName8').value,'Reserve');assert(!elements.has('fixedArcherPickerDialog'));
+ run("fixedOpenArcherPicker(8)");
+ dialog=elements.get('fixedArcherPickerDialog');list=dialog.children[0].children.find(n=>n.className==='fixed-picker-list');
+ list.children.find(el=>el.textContent==='Inactive').onclick();
+ assert.equal(elements.get('fixedArcherName8').value,'Inactive');assert(run("S.active.includes('Inactive')"));
+ // Registered names remain accessible even when zero chips are active.
+ run("S.active=[];fixedOpenArcherPicker(8)");
+ dialog=elements.get('fixedArcherPickerDialog');list=dialog.children[0].children.find(n=>n.className==='fixed-picker-list');
+ assert.equal(list.children.length,11);list.children.find(el=>el.textContent==='C3').onclick();
+ assert.equal(elements.get('fixedArcherName8').value,'C3');
+ // Even with an entirely empty Archer List, the dropdown opens and explains manual entry.
+ run("S.active=[];S.archers=[];fixedOpenArcherPicker(8)");
+ dialog=elements.get('fixedArcherPickerDialog');list=dialog.children[0].children.find(n=>n.className==='fixed-picker-list');
+ assert(list.children[0].textContent.includes('No saved archers'));
+ dialog.children[0].children.find(n=>n.className.includes('fixed-picker-close')).onclick();assert(!elements.has('fixedArcherPickerDialog'));
+ run("S.archers=['A1','A2','A3','B1','B2','B3','C1','C2','C3','Reserve','Inactive'];S.active=S.archers.slice(0,10)");
  elements.get('fixedArcherName8').value='Manual C3';
  elements.get('fixedTeamName2').value='alpha';
  await run("startSession()");assert.equal(run("S.session"),null);
@@ -147,7 +174,7 @@ const call=fn=>fn({preventDefault(){},stopPropagation(){}});
  for(let i=0;i<6;i++){assert.equal(run("kmtkSharedTimerKey(S.session)"),commonKey);run("getEnd(activeArcher(),currentRoundNo(),currentEndNo()).fill('5');submitCurrentEnd()");}
  assert.notEqual(run("kmtkSharedTimerKey(S.session)"),commonKey);
  assert.equal(run("currentEndNo()"),2);
- console.log('PASS 3-team setup, active-list pickers, manual names, validation, team navigation, per-team ranking, recovery, PDF/WhatsApp/Excel, count reduction and shared multi-team timer');
+ console.log('PASS 3-team setup, tap picker, search, inactive/empty list fallback, manual names, validation, team navigation, per-team ranking, recovery, PDF/WhatsApp/Excel, count reduction and shared multi-team timer');
  assert.equal(run("kmtkCompare({metrics:{total:10},archer:{scores:[[['5','5']]]}},{metrics:{total:10},archer:{scores:[[['4','3','3']]]}})"),-2);
  console.log('PASS KMTK tie-break and shared timer across archer changes');
 })().catch(e=>{console.error(e);process.exitCode=1});

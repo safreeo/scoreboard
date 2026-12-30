@@ -1,4 +1,4 @@
-const CACHE_NAME = "scoreboard-v1.1.103-r228";
+const CACHE_NAME = "scoreboard-v1.1.104-r229";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -44,7 +44,7 @@ const APP_SHELL = [
   "./r157-update.js",
   "./elimination-guide.js",
   "./fixed-archer-team.js",
-  "./fixed-archer-team.js?v=4",
+  "./fixed-archer-team.js?v=5",
   "./kmtk-presets.js",
   "./kmtk-presets.js?v=3",
   "./manifest.webmanifest",
@@ -55,7 +55,7 @@ const APP_SHELL = [
   "./assets/referee-whistle.mp3",
   "./manifest.webmanifest?v=1214",
   "./style.css?v=1247",
-  "./app.js?v=1253",
+  "./app.js?v=1254",
   "./r75-update.js?v=1166",
   "./r76-update.js?v=1166",
   "./r78-update.js?v=1167",
