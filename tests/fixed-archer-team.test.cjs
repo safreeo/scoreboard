@@ -22,6 +22,10 @@ vm.runInContext(fs.readFileSync('fixed-archer-team.js','utf8'),sandbox);
  assert.equal((sandbox.rendered.match(/data-round="\d+"/g)||[]).length,5);
  assert(sandbox.rendered.includes('SUBMIT ROUND 1 (A)')&&!sandbox.rendered.includes('END 1/1'));
  assert(sandbox.rendered.includes('0 / 150'));
+ assert(sandbox.rendered.includes('Live Summary'));
+ run("summary()");assert(sandbox.rendered.includes('LIVE SUMMARY')&&sandbox.rendered.includes('0/5 rounds submitted')&&sandbox.rendered.includes('detail-table fixed-team-rounds'));
+ assert(sandbox.rendered.includes('<th>Rounds</th>')&&sandbox.rendered.includes('<tfoot>'));
+ run("scoring()");
  // An attempt to submit 40m before 30m is rejected.
  run("selectArcher(1);getEnd(activeArcher(),1,1).fill('5');submitCurrentEnd()");
  assert(!run("endLocked(activeArcher(),1,1)"));
@@ -33,7 +37,9 @@ vm.runInContext(fs.readFileSync('fixed-archer-team.js','utf8'),sandbox);
      assert.equal(run("currentPracticeDistance()"),30+10*i);
      run("getEnd(activeArcher(),currentRoundNo(),currentEndNo()).fill('5');submitCurrentEnd()");
      assert(run("endLocked(S.session.archers["+i+"],"+r+",1)"));
+     if(i<2){run("summary()");assert(sandbox.rendered.includes((r-1)+"/5 rounds submitted"));run("scoring()");}
    }
+   run("summary()");assert(sandbox.rendered.includes(r+"/5 rounds submitted"));run("scoring()");
    if(r<5)assert.equal(run("currentRoundNo()"),r+1);
  }
  assert.equal(run("fixedTeamTotal(S.session)"),450);assert(run("allSessionComplete()"));
@@ -42,6 +48,8 @@ vm.runInContext(fs.readFileSync('fixed-archer-team.js','utf8'),sandbox);
  run("finishSession()");assert(run("S.history.length===1&&getUnfinished()===null"));
  assert(sandbox.rendered.includes("450 / 450"));
  assert.equal(run("currentView"),"detail");
+ assert(sandbox.rendered.includes("DETAILED RESULT")&&sandbox.rendered.includes("Archery Team Practice Results")&&sandbox.rendered.includes("RANKING SUMMARY")&&sandbox.rendered.includes("Maximum Score (Team)")&&sandbox.rendered.includes("5/5 rounds submitted"));
+ assert(sandbox.rendered.includes("result-ranking-table fixed-team-ranking")&&sandbox.rendered.includes("detail-table fixed-team-arrows")&&!sandbox.rendered.includes("<th>R / E</th>"));
  run("historyFilters={archer:'ALL',distance:'50',period:'ALL',matrix:'ALL'}");
  assert(run("historyDistances().includes(50)"));
  // Enter a Round directly, independently of the previous Round of other archers.
