@@ -24,7 +24,7 @@ vm.runInContext(fs.readFileSync('fixed-archer-team.js','utf8'),sandbox);
  assert(sandbox.rendered.includes('0 / 150'));
  assert(sandbox.rendered.includes('Live Summary'));
  run("summary()");assert(sandbox.rendered.includes('LIVE SUMMARY')&&sandbox.rendered.includes('0/5 rounds submitted')&&sandbox.rendered.includes('detail-table fixed-team-rounds'));
- assert(sandbox.rendered.includes('<th>Rounds</th>')&&sandbox.rendered.includes('<tfoot>'));
+ assert(sandbox.rendered.includes('<th>Rounds</th>')&&sandbox.rendered.includes('<tfoot>')&&!sandbox.rendered.includes('ACCURACY & POINT BREAKDOWN'));
  run("scoring()");
  // An attempt to submit 40m before 30m is rejected.
  run("selectArcher(1);getEnd(activeArcher(),1,1).fill('5');submitCurrentEnd()");

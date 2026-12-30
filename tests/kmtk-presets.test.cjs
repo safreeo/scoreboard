@@ -11,7 +11,9 @@ const sandbox={console,document:doc,localStorage:{getItem:k=>memory.get(k)||null
 const run=code=>vm.runInContext(code,sandbox);
 run(fs.readFileSync('app.js','utf8').replace('initialiseApp();\n/* R157','/* R157'));
 run("setup=()=>{}; scoring=()=>{}; captureLocation=()=>{}; page=(html,view)=>{window.rendered=html;currentView=view};S.gps=false;");
-run(fs.readFileSync('r99-update.js','utf8'));run(fs.readFileSync('fixed-archer-team.js','utf8'));run(fs.readFileSync('kmtk-presets.js','utf8'));
+run(fs.readFileSync('r99-update.js','utf8'));
+run("window.r76Print=function(){window.legacyPrintCalled=true};window.r76OutputDialog=(kind,index)=>{window.pdfDialog=[kind,index]};");
+run(fs.readFileSync('fixed-archer-team.js','utf8'));run(fs.readFileSync('kmtk-presets.js','utf8'));
 const call=fn=>fn({preventDefault(){},stopPropagation(){}});
 (async()=>{
  for(const [kind,age,rounds,ends,arrows,expected,distances] of [
@@ -42,7 +44,7 @@ const call=fn=>fn({preventDefault(){},stopPropagation(){}});
   assert.equal(run(isTeam?"fixedTeamTotal(S.session)":"scoreMetrics(S.session.archers[0]).total"),expected);
   if(isTeam){run("summary()");assert(sandbox.rendered.includes(expected+' / '+expected));}
   run("finishSession()");assert(run("S.history[0].setup.kmtkPreset.kind")===kind);
-  if(isTeam){await run("fixedTeamShare(0)");assert(decodeURIComponent(shareURL).includes("Team score: "+expected+"/"+expected+" pts*"));}
+  if(isTeam){await run("fixedTeamShare(0)");assert(decodeURIComponent(shareURL).includes("Team score: "+expected+"/"+expected+" pts*")); assert(sandbox.rendered.includes(expected+"/"+expected)&&sandbox.rendered.includes("ACCURACY &amp; POINT BREAKDOWN")&&sandbox.rendered.includes("<b>5:</b> <span>"+(expected/5)+"</span>"));}
   console.log('PASS',kind,age||'',expected);
  }
  // Individual formats preserve whichever practice mode was selected, and all active archers.
@@ -186,7 +188,36 @@ const call=fn=>fn({preventDefault(){},stopPropagation(){}});
  run("S.gps=false;S.history[0].location='Putatan, Sabah'");
  console.log('PASS WhatsApp format, team maximum, paragraph spacing, saved and recovered GPS location, no-location case');
  run("fixedTeamPrint(0)");assert(printHTML.includes('Alpha')&&printHTML.includes('Charlie')&&printHTML.includes('270 / 450'));
- assert(printHTML.includes('RANKING SUMMARY')&&printHTML.includes('Maximum Score (Team)')&&printHTML.includes('detail-table fixed-team-arrows')&&printHTML.includes('5/5 rounds submitted'));
+ assert(printHTML.includes('Scoring Summary')&&printHTML.includes('<table class="meta">')&&printHTML.includes('Maximum Score (Team)')&&printHTML.includes('detail-table fixed-team-arrows')&&printHTML.includes('5/5 rounds submitted'));
+ assert(printHTML.includes('Date / Day / Time')&&printHTML.includes('Location')&&printHTML.includes('Putatan, Sabah')&&printHTML.includes('PWA: SCOREBOARD'));
+ assert(printHTML.includes('<th>30m</th><th>40m</th><th>50m</th>')&&printHTML.includes('<th>5</th><th>4</th><th>Score %</th><th>Average</th>'));
+ assert(printHTML.includes('<th>A1</th>')&&printHTML.includes('Alpha — Accuracy &amp; Point Breakdown')&&printHTML.includes('fill="#4b5563"'));
+ assert((printHTML.match(/Accuracy &amp; Point Breakdown/g)||[]).length===12); // 3 teams + 9 archers.
+ // Same settings dialog and checkbox behaviour as the normal renderer.
+ run("fixedTeamPrintDialog(0)");assert.equal(sandbox.pdfDialog.join(','),'pdf,0');
+ run("r76Print(S.history[0],new Set(['summary','arrowdetails','highest','score','average']))");
+ assert(!printHTML.includes('Accuracy &amp; Point Breakdown')&&!printHTML.includes('<svg'));
+ run("r76Print(S.history[0],new Set(['breakdown']))");
+ assert(printHTML.includes('Accuracy &amp; Point Breakdown')&&!printHTML.includes('<h2>Scoring Summary</h2>')&&!printHTML.includes('detail-table fixed-team-arrows'));
+ run("r76Print({setup:DEFAULT_SETUP},new Set())");assert(sandbox.legacyPrintCalled);
+ // Verify a mixed-score team: 30 arrows with each of 5, 4 and 3.
+ run("window.oldFixture=JSON.parse(JSON.stringify(S.history[0]));S.history[0].archers.slice(0,3).forEach((a,i)=>a.scores.forEach(r=>r.forEach(e=>e.fill(String(5-i)))));");
+ run("detailedResult(0)");
+ assert(sandbox.rendered.includes('360/450')&&sandbox.rendered.includes('4.00')&&sandbox.rendered.includes('80.0%'));
+ assert(sandbox.rendered.includes('<b>5:</b> <span>30</span>')&&sandbox.rendered.includes('<b>4:</b> <span>30</span>')&&sandbox.rendered.includes('<b>3:</b> <span>30</span>'));
+ assert(sandbox.rendered.includes('33.3%')&&sandbox.rendered.includes('ACCURACY &amp; POINT BREAKDOWN'));
+ assert(sandbox.rendered.includes('class="btn soft" onclick="fixedTeamEditTitle(0)">EDIT TITLE')&&sandbox.rendered.includes('class="btn green" onclick="fixedTeamShare(0)">SHARE TO WHATSAPP')&&sandbox.rendered.includes('class="btn primary" onclick="fixedTeamPrintDialog(0)">PRINT / SAVE PDF'));
+ assert(sandbox.rendered.includes('<div class="footer result-footer">PWA: SCOREBOARD</div>'));
+ // Actual title dialog uses the shared save function and all outputs pick up the new title.
+ run("fixedTeamEditTitle(0)");assert(elements.get('resultTitleDialog').innerHTML.includes('Archery Team Practice Results'));
+ elements.set('newResultTitle',{value:'Simulasi KMTK 2027'});
+ run("closeModal=id=>document.getElementById(id)?.remove();saveResultTitle(0)");
+ assert(sandbox.rendered.includes('Simulasi KMTK 2027'));
+ await run("fixedTeamShare(0)");assert(decodeURIComponent(shareURL).includes('🎯 *Simulasi KMTK 2027*'));
+ run("fixedTeamPrint(0)");assert(printHTML.includes('<title>Simulasi KMTK 2027</title>'));
+ assert(printHTML.includes('33.3%')&&printHTML.includes('<b>5:</b> <span>30</span>'));
+ run("S.history[0]=oldFixture;S.session.title=oldFixture.title;S.session.note=oldFixture.note||''");
+ console.log('PASS team PDF standard metadata/ranking, aggregate and individual breakdown, selectable PDF content, shared edit title and action buttons');
  doc.querySelectorAll=q=>q==='.csv-session-check:checked'?[{value:'0'}]:[];
  run("buildCenteredXLSX=rows=>{window.excelRows=rows;return {};};downloadBlobFile=()=>{};closeModal=()=>{};exportSelectedExcel()");
  assert(sandbox.excelRows.some(r=>r[0]==='Team'&&r[1]==='Bravo'&&r[3]===360));
