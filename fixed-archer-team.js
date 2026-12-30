@@ -17,7 +17,7 @@
   }
   function teamTotal(h,submittedOnly=true){const s=h.setup;return h.archers.reduce((sum,a)=>sum+Array.from({length:s.rounds},(_,r)=>roundScore(a,s,r,submittedOnly)).reduce((x,y)=>x+y,0),0);}
   window.fixedTeamTotal=teamTotal;
-  window.fixedTeamDistanceText=s=>distances(s).map(d=>d+'m').join('/');
+  window.fixedTeamDistanceText=s=>[...new Set(distances(s))].map(d=>d+'m').join('/');
   window.fixedTeamPresetText=s=>window.fixedTeamDistanceText(s)+' • '+s.target+'CM • '+s.arrows+'A × '+s.ends+'E × '+s.rounds+'R • '+s.matrix;
   window.fixedTeamApply=function(preset=false){
     if(S.setup.mode!=='team'||S.setup.practiceType!=='target'||(!preset&&fixed(S.setup)))return;
@@ -37,7 +37,7 @@
       '<label class="setup-field fixed-team-name">'+t('Team Name','Nama Pasukan')+'<input id="fixedTeamName" maxlength="80" value="'+esc(f.teamName)+'" placeholder="'+t('Enter team name','Masukkan nama pasukan')+'"></label>'+
       '<div class="fixed-team-hint">'+t('Select exactly 3 archers above in shooting order. Each keeps their own distance for every round.','Pilih tepat 3 pemanah di atas mengikut turutan panahan. Setiap pemanah kekal pada jarak sendiri untuk semua pusingan.')+'</div>'+
       '<div class="fixed-team-distances">'+f.distances.map((d,i)=>'<div class="setup-field"><label>'+esc(S.active[i]||t('Archer ','Pemanah ')+(i+1))+'</label><div class="input-unit"><input id="fixedDistance'+i+'" type="number" min="1" max="200" value="'+esc(d)+'"></div></div>').join('')+'</div>'+
-      '<div class="setup-format-grid">'+numField(t('Target Face (cm)','Muka Sasaran (cm)'),'target',S.setup.target)+numField(t('Rounds','Pusingan'),'rounds',S.setup.rounds)+numField(t('Ends / Round','End / Pusingan'),'ends',S.setup.ends)+numField(t('Arrows / End','Anak Panah / End'),'arrows',S.setup.arrows)+numField(t('Time / End (sec)','Masa / End (s)'),'fixedTeamTime',f.time)+'</div>'+
+      '<div class="setup-format-grid">'+numField(t('Target Face (cm)','Muka Sasaran (cm)'),'target',S.setup.target)+numField(t('Rounds','Pusingan'),'rounds',S.setup.rounds)+numField(t('Ends / Round','End / Pusingan'),'ends',S.setup.ends)+numField(t('Arrows / End','Anak Panah / End'),'arrows',S.setup.arrows)+numField((f.sharedTimer?t('Shared Team Time / End (sec)','Masa Bersama Pasukan / End (s)'):t('Time / End (sec)','Masa / End (s)')),'fixedTeamTime',f.time)+'</div>'+
       '<div class="multi-preview fixed-team-preview" id="fixedTeamPreview"></div>';
   };
   const baseSetup=setup;
@@ -45,9 +45,6 @@
     baseSetup();
     if(S.setup.mode==='team'&&S.setup.practiceType==='target'){
       const list=document.querySelector('.setup-page .preset-list');
-      if(list&&!document.getElementById('fixedTaamPreset')){
-        const b=document.createElement('button');b.type='button';b.id='fixedTaamPreset';b.className='btn soft full';b.textContent='TAAM – Team 30/40/50m';b.onclick=()=>fixedTeamApply(true);list.insertAdjacentElement('afterend',b);
-      }
       updatePreview();
     }
   };
@@ -110,9 +107,9 @@
   const baseTabs=archerTabs;archerTabs=function(){if(!live())return baseTabs();return '<div class="archer-tabs compact-archer-tabs">'+S.session.archers.map((a,i)=>'<button class="archer-tab '+(i===S.session.idx?'active':'')+'" onclick="selectArcher('+i+')"><span>'+esc(a.name)+' · '+dist(S.setup,a,i)+'m</span></button>').join('')+'</div>';};
   const baseNav=bottomNavHTML;bottomNavHTML=function(){if(!live())return baseNav();return '<nav class="score-bottom-nav compact-bottom-nav fixed-team-nav"><button onclick="showExitDialog()"><span class="nav-icon nav-back">‹</span><small>'+t('Back','Kembali')+'</small></button><button onclick="summary()"><span class="nav-icon nav-emoji">📊</span><small>'+t('Team Summary','Ringkasan Pasukan')+'</small></button></nav>';};
   function table(h,liveMode){
-    const s=h.setup,as=h.archers,total=teamTotal(h,true),maximum=max(s);
-    return '<div class="responsive-scroll"><table class="summary-table fixed-team-table"><thead><tr><th>'+t('Round','Pusingan')+'</th>'+as.map((a,i)=>'<th>'+esc(a.name)+'<br>'+dist(s,a,i)+'m</th>').join('')+'<th>'+t('Total','Jumlah')+'</th></tr></thead><tbody>'+
-      Array.from({length:s.rounds},(_,r)=>{const vals=as.map(a=>roundScore(a,s,r,true));return '<tr><td>'+(r+1)+'</td>'+as.map((a,i)=>'<td>'+(liveMode&&!a.locked?.[r]?.some(Boolean)?'—':vals[i])+'</td>').join('')+'<td>'+vals.reduce((x,y)=>x+y,0)+'</td></tr>';}).join('')+
+    const s=h.setup,as=h.archers,total=teamTotal(h,true),maximum=max(s),shared=s.fixedArcher.sharedTimer&&s.rounds===1;
+    return '<div class="responsive-scroll"><table class="summary-table fixed-team-table"><thead><tr><th>'+(shared?'End':t('Round','Pusingan'))+'</th>'+as.map((a,i)=>'<th>'+esc(a.name)+'<br>'+dist(s,a,i)+'m</th>').join('')+'<th>'+t('Total','Jumlah')+'</th></tr></thead><tbody>'+
+      Array.from({length:shared?s.ends:s.rounds},(_,r)=>{const vals=as.map(a=>shared?(a.locked?.[0]?.[r]?(a.scores?.[0]?.[r]||[]).reduce((x,y)=>x+scoreValue(y),0):0):roundScore(a,s,r,true));return '<tr><td>'+(r+1)+'</td>'+as.map((a,i)=>'<td>'+(liveMode&&!(shared?a.locked?.[0]?.[r]:a.locked?.[r]?.some(Boolean))?'—':vals[i])+'</td>').join('')+'<td>'+vals.reduce((x,y)=>x+y,0)+'</td></tr>';}).join('')+
       '<tr><th>'+t('Total','Jumlah')+'</th>'+as.map(a=>'<th>'+Array.from({length:s.rounds},(_,r)=>roundScore(a,s,r,true)).reduce((x,y)=>x+y,0)+'</th>').join('')+'<th>'+total+'</th></tr></tbody></table></div><div class="fixed-team-total"><strong>'+t('TEAM SCORE','MATA PASUKAN')+' '+total+' / '+maximum+'</strong><span>'+((total/maximum)*100).toFixed(1)+'% • '+as.reduce((sum,a)=>sum+lockedCount(a,s),0)+'/'+(3*s.rounds*s.ends)+' '+t('ends submitted','end dihantar')+'</span></div>';
   }
   const baseSummary=summary;summary=function(){if(!live())return baseSummary();const h=S.session;page(head(t('TEAM SUMMARY','RINGKASAN PASUKAN'))+'<section class="card"><h2>'+esc(h.setup.fixedArcher.teamName)+'</h2><p>'+window.fixedTeamPresetText(h.setup)+'</p>'+table(h,true)+'</section><button class="btn primary full" onclick="scoring()">'+t('BACK TO SCORING','KEMBALI KE PEMARKAHAN')+'</button>','summary');};
