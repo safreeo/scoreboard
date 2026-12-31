@@ -213,6 +213,18 @@ const call=fn=>fn({preventDefault(){},stopPropagation(){}});
  let printHTML='',popup=null,openCalls=[];
  sandbox.open=(url)=>{openCalls.push(url);return popup={location:{href:''},document:{write(s){printHTML=s},close(){}},focus(){},print(){}}};
  run("S.history[0].location='Putatan, Sabah';S.history[0].completedAt='2026-12-30T12:36:00.000Z'");
+ run("historyFilters={archer:'ALL',period:'ALL',distance:'ALL'}");
+ const multiTeamHistory=run('historyListHTML()');
+ assert(multiTeamHistory.includes('history-wide-title')&&multiTeamHistory.includes('3 teams • Top score: 450 pts'));
+ assert.match(multiTeamHistory,/<div class="history-date">\s*<b>\s*30\/12\/2026\s*<\/b>\s*<span>\s*Wed •\s*20:36\s*<\/span>/);
+ assert.match(multiTeamHistory,/<div class="history-result">\s*<b>\s*3 teams • Top score: 450 pts\s*<\/b>\s*<\/div>\s*<div class="history-note-actions">/);
+ run("S.history[0].note='Test note'");
+ const teamWithNote=run('historyListHTML()');
+ assert(teamWithNote.includes('Test note')&&teamWithNote.includes('history-note-row'));
+ assert(!teamWithNote.split('</section>')[0].includes('ADD NOTE'));
+ run("delete S.history[0].note");
+ console.log('PASS multi-team history datetime, left title, add/edit note controls');
+
  await run("fixedTeamShare(0)");
  const shared=decodeURIComponent(shareURL.slice('https://wa.me/?text='.length));
  assert(shared.startsWith('🎯 *Archery Team Results*\n*30-12-2026*'));

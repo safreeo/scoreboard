@@ -85,6 +85,24 @@ function finishCategory(v){
  assert.equal(run('historyRanking(S.history[0])[0].metrics.total'),450);assert.equal(run('historyRanking(S.history[1])[0].metrics.total'),360);
  assert(sandbox.rendered.includes('SHARE SELECTED CATEGORIES')&&sandbox.rendered.includes('PRINT SELECTED CATEGORIES'));
  run("historyFilters={archer:'ALL',period:'ALL',distance:'ALL'}");assert.equal((run('historyListHTML()').match(/class="card history-item/g)||[]).length,1);
+ const groupCard=run('historyListHTML()');
+ assert(groupCard.includes('history-wide-title kmtk-history-item')&&groupCard.includes('2 categories • 4 archers'));
+ assert.match(groupCard,/<div class="history-date"><b>[^<]+<\/b><span>[^<]+ • \d{2}:\d{2}<\/span><\/div>/);
+ // A one-category history must keep singular grammar without affecting stored groups.
+ const singleCategoryCard=run("(()=>{const all=S.history;try{S.history=[all[0]];return kmtkHistoryCard(all[0],0)}finally{S.history=all}})()");
+ assert(singleCategoryCard.includes('1 category • 2 archers')&&!singleCategoryCard.includes('1 categories'));
+ const oneArcherCard=run("(()=>{const all=S.history;try{S.history=[{...all[0],archers:all[0].archers.slice(0,1)}];return kmtkHistoryCard(S.history[0],0)}finally{S.history=all}})()");
+ assert(oneArcherCard.includes('1 category • 1 archer'));
+ run("localStorage.setItem('scoreboard_language_v11','bm')");
+ const bmCard=run("(()=>{const all=S.history;try{S.history=[all[0]];return kmtkHistoryCard(all[0],0)}finally{S.history=all}})()");
+ assert(bmCard.includes('1 kategori • 2 pemanah'));
+ run("localStorage.removeItem('scoreboard_language_v11')");
+ const historyCSS=fs.readFileSync('style.css','utf8');
+ assert.match(historyCSS,/\.history-item \.history-date\s*\{\s*flex-wrap:\s*nowrap !important/);
+ assert.match(historyCSS,/"date date"\s*"result result"\s*"format actions"/);
+ assert.match(historyCSS,/\.history-item\.history-wide-title \.history-result\s*\{[^}]*text-align:\s*left !important/);
+ console.log('PASS history single/plural categories and archers, bilingual labels, full-width title/date rows');
+
  run("kmtkSelectHistory(0,true)");assert.equal(run('historySelected.size'),2);assert.equal(run('kmtkHistorySelectionCount()'),1);
  run("kmtkSelectHistory(0,false)");assert.equal(run('historySelected.size'),0);
  run('kmtkPrintCategories(S.history.slice(0,2))');assert(pdf.includes('Men · 50m/40m/30m')&&pdf.includes('Women · 50m/40m/30m')&&pdf.includes('Accuracy & Point Breakdown'));

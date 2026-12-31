@@ -10707,3 +10707,54 @@ html.font-large .page { font-size: 1.125rem; }
 .user-manual-card .manual-accordion-body li{margin:0 0 7px;padding-left:2px}
 .user-manual-card .manual-accordion-body .manual-tip{background:#eef4fb;border-left:3px solid #0b6df3;border-radius:6px;padding:10px 12px;margin:12px 0;color:#0b2f5b}
 .preset-del,.matrix-delete{font-size:1.12rem;line-height:1.2}
+
+/* R240 — Practice History: reserve a single row for date/day/time.
+   Long grouped or multi-team titles move below the date, above format and notes. */
+.history-item .history-open {
+  grid-template-columns: minmax(min-content,1fr) minmax(0,auto) !important;
+}
+.history-item .history-date {
+  flex-wrap: nowrap !important;
+  white-space: nowrap;
+  min-width: max-content;
+  gap: 5px 12px !important;
+}
+.history-item .history-date span { white-space: nowrap; margin-top: 0; }
+.history-item .history-format { text-align: left; min-width: 0; }
+.history-item .history-format b { white-space: normal; overflow-wrap: anywhere; }
+.history-item .history-result { min-width: 0 !important; max-width: 100%; }
+.history-item .history-result > b { overflow-wrap: anywhere; }
+.history-item.history-wide-title .history-open {
+  grid-template-columns: minmax(0,1fr) auto !important;
+  grid-template-areas:
+    "date date"
+    "result result"
+    "format actions"
+    "note note" !important;
+  gap: 6px 10px !important;
+}
+.history-item.history-wide-title .history-result {
+  justify-self: stretch !important;
+  align-self: start;
+  align-items: flex-start !important;
+  text-align: left !important;
+  width: 100% !important;
+}
+.history-item.history-wide-title .history-format {
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  gap: 3px !important;
+}
+.history-item.history-wide-title .history-open > .history-note-actions {
+  grid-area: actions;
+  align-self: start;
+  justify-self: end;
+  width: auto !important;
+  margin-top: 0 !important;
+}
+.history-item.history-wide-title .history-open:not(:has(> .history-note-actions)) .history-format {
+  grid-column: 1 / -1;
+}
+@media (max-width: 360px) {
+  .history-item .history-date { gap: 5px 7px !important; }
+}

@@ -1,4 +1,4 @@
-const CACHE_NAME = "scoreboard-v1.1.114-r239";
+const CACHE_NAME = "scoreboard-v1.1.115-r240";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -50,7 +50,7 @@ const APP_SHELL = [
   "./kmtk-presets.js",
   "./kmtk-presets.js?v=5",
   "./kmtk-multi-category.js",
-  "./kmtk-multi-category.js?v=4",
+  "./kmtk-multi-category.js?v=5",
   "./manifest.webmanifest",
   "./assets/scoreboard-logo.png",
   "./assets/icon-192.png",
@@ -58,8 +58,8 @@ const APP_SHELL = [
   "./assets/icon-maskable-512.png",
   "./assets/referee-whistle.mp3",
   "./manifest.webmanifest?v=1214",
-  "./style.css?v=1247",
-  "./app.js?v=1264",
+  "./style.css?v=1248",
+  "./app.js?v=1265",
   "./r75-update.js?v=1166",
   "./r76-update.js?v=1166",
   "./r78-update.js?v=1167",

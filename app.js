@@ -5,7 +5,7 @@
    ========================================================= */
 
 const A = document.getElementById("app");
-const SCOREBOARD_BUILD_INFO = Object.freeze({version:"1.1.114",date:"31 December 2026"});
+const SCOREBOARD_BUILD_INFO = Object.freeze({version:"1.1.115",date:"1 January 2027"});
 
 const LS = (key, fallback) => {
   try {
@@ -6361,9 +6361,12 @@ function historyListHTML() {
         const leader =
           ranking[0];
 
+        // Long multi-team titles need their own full-width row, not the date's column.
+        const wideTitle = h.setup?.fixedArcher?.version === 1 && Number(h.setup.fixedArcher.teamCount) > 1;
+        const noteAction = !h.note ? `<div class="history-note-actions"><button class="history-note-inline" onclick="event.stopPropagation(); editHistoryNote(${index})">📝 ADD NOTE</button></div>` : "";
 
         return `
-          <section class="card history-item ${historySelected.has(index) ? "selected" : ""}">
+          <section class="card history-item ${wideTitle ? "history-wide-title " : ""}${historySelected.has(index) ? "selected" : ""}">
             <label class="history-select" onclick="event.stopPropagation()">
               <input type="checkbox" ${historySelected.has(index) ? "checked" : ""} onchange="toggleHistorySelection(${index}, this.checked)">
             </label>
@@ -6413,9 +6416,11 @@ function historyListHTML() {
                   ${h.setup?.fixedArcher?.version === 1 ? `${esc(fixedTeamHistoryText(h))}` : leader ? `${leader.metrics.total} pts` : "-"}
                 </b>
 
-                ${!h.note ? `<div class="history-note-actions"><button class="history-note-inline" onclick="event.stopPropagation(); editHistoryNote(${index})">📝 ADD NOTE</button></div>` : ``}
+                ${wideTitle ? "" : noteAction}
 
               </div>
+
+              ${wideTitle ? noteAction : ""}
 
               ${h.note ? `
                 <div class="history-note-row">
