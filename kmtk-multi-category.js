@@ -17,9 +17,10 @@
     if(c==='Lelaki')return t('Men','Lelaki');
     if(c==='Wanita')return t('Women','Wanita');
     const a=ageFor(c);
-    if(a&&c!==a)return a+' '+(c.endsWith('Lelaki')?t('Boys','Lelaki'):t('Girls','Perempuan'));
+    if(a)return window.kmtkAgeCode(a)+(c===a?'':' '+(c.endsWith('Lelaki')?t('Boys','Lelaki'):t('Girls','Perempuan')));
     return c;
   };
+  window.kmtkCategoryLabel=categoryLabel;
   const categoryDistance=(kind,c)=>isYouth(kind)?age[ageFor(c)]+'m':isTeam(kind)?'30m/40m/50m':'50m/40m/30m';
   const labelFor=(kind,c)=>categoryLabel(c)+' · '+categoryDistance(kind,c);
   const fmt=s=>s.arrows+'A × '+s.ends+'E × '+s.rounds+'R';
@@ -40,14 +41,18 @@
   };
   const allComplete=()=>batch?.sessions.every(complete);
   const resetEdit=()=>{editMode=false;editEnd=null;editDirty=false;selectedScoreCell=null;lastScoringArcherIndex=null;lastScoringEnd=null;};
-  const titleFor=(kind,c)=> (isTeam(kind)?'Archery Team Practice Results':'Archery Detailed Results')+' — '+c;
+  const titleFor=(kind,c)=> (isTeam(kind)?'Archery Team Practice Results':'Archery Detailed Results')+' — '+categoryLabel(c);
   const pool=()=>[...new Set([...S.active,...S.archers])];
 
-  // All official presets now offer category checkboxes. The roster is entered
+  // Team mode offers category checkboxes; personal practice applies the age-specific preset directly. The roster is entered
   // per category instead of distributing names automatically or guessing sex/age.
-  window.chooseKmtkPreset=function(kind){
+  window.chooseKmtkPreset=function(kind,selectedAge){
     if(!labels[kind])return;
     if(getUnfinished()?.session)return alertUser(t('Resume or discard the unfinished session first.','Sambung atau batalkan sesi belum selesai dahulu.'));
+    if(!draft&&S.setup.mode==='personal'){
+      if(!isTeam(kind))applyKmtkPreset(kind,isYouth(kind)?ageFor(selectedAge):null);
+      return;
+    }
     if(document.getElementById('kmtkCategoryDialog'))return;
     syncSetup();
     choice={kind,selected:new Set(draft?.kind===kind?draft.rosters.map(r=>r.category):[]),fromDraft:!!draft};
@@ -95,7 +100,7 @@
     if(isTeam(kind)){
       S.setup.fixedArcher.teamCount=r.teams.length;S.setup.fixedArcher.teamName=r.teams[0];S.setup.fixedArcher.teamNames=r.teams;S.setup.fixedArcher.names=r.names;
       S.active=[...new Set([...S.active,...r.names.filter(Boolean)])];
-    }else if(r.names.some(Boolean)){S.setup.mode=r.names.length>1?'team':'personal';S.active=r.names.filter(Boolean);}
+    }else if(r.names.some(Boolean)){S.setup.mode='team';S.active=r.names.filter(Boolean);}
     r.names.filter(Boolean).forEach(registerArcher);setup();
     if(!isTeam(kind)&&S.setup.mode==='personal'&&r.names[0]&&document.getElementById('archerName'))document.getElementById('archerName').value=r.names[0];
   };
@@ -108,14 +113,13 @@
     const o=document.createElement('div');o.id='kmtkNamePicker';o.className='modal-overlay';
     const card=document.createElement('div');card.className='modal-card fixed-roster-picker';
     const heading=document.createElement('h3');heading.textContent=t('SELECT ARCHER','PILIH PEMANAH');card.appendChild(heading);
-    const search=document.createElement('input');search.className='fixed-picker-search';search.placeholder=t('Search names','Cari nama');card.appendChild(search);
     const list=document.createElement('div');list.className='fixed-picker-list';card.appendChild(list);
     const paint=()=>{
-      list.replaceChildren();const q=search.value.trim().toLowerCase(),names=pool().filter(n=>n.toLowerCase().includes(q));
-      if(!names.length){const empty=document.createElement('p');empty.className='fixed-picker-empty';empty.textContent=t('No matching saved archers. Close and type a name manually.','Tiada pemanah sepadan. Tutup dan taip nama secara manual.');list.appendChild(empty);}
+      list.replaceChildren();const names=pool();
+      if(!names.length){const empty=document.createElement('p');empty.className='fixed-picker-empty';empty.textContent=t('No saved archers. Close and type a name manually.','Tiada pemanah berdaftar. Tutup dan taip nama secara manual.');list.appendChild(empty);}
       names.forEach(n=>{const b=document.createElement('button');b.type='button';b.className='fixed-picker-option';b.textContent=n;b.onclick=()=>{kmtkSetName(i,j,n);const input=document.getElementById('kmtkName'+i+'_'+j);if(input)input.value=n;o.remove();};list.appendChild(b);});
     };
-    search.addEventListener('input',paint);paint();
+    paint();
     const cancel=document.createElement('button');cancel.className='btn soft full';cancel.textContent=t('CLOSE','TUTUP');cancel.onclick=()=>o.remove();card.appendChild(cancel);o.appendChild(card);document.body.appendChild(o);
   };
 
@@ -240,7 +244,7 @@
   function groupSummaryHTML(h,i){
     const team=!!h.setup.fixedArcher,rows=team?fixedTeamResults(h).sort((a,b)=>a.rank-b.rank).map(x=>[x.rank,x.name,x.total,x.maximum]):historyRanking(h).map((x,j)=>[j+1,x.archer.name,x.metrics.total,x.metrics.max||x.metrics.maximum||h.setup.arrows*5*Array.from({length:h.setup.rounds},(_,ri)=>endsForRound(ri+1,h.setup)).reduce((a,b)=>a+b,0)]);
     const p=progress(h);
-    return '<section class="card"><div class="section">'+esc(labelFor(h.kmtkGroup.kind,h.kmtkGroup.category))+'</div><p>'+p.done+'/'+p.total+' '+t('score rows submitted','baris markah dihantar')+(complete(h)?' ✓':'')+'</p><div class="responsive-scroll"><table class="summary-table live-summary-table"><thead><tr><th>'+t('Rank','Kedudukan')+'</th><th>'+ (team?t('Team','Pasukan'):t('Archer','Pemanah'))+'</th><th>'+t('Points','Mata')+'</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+x[0]+'</td><td><b>'+esc(x[1])+'</b></td><td>'+x[2]+' / '+x[3]+'</td></tr>').join('')+'</tbody></table></div><button class="btn soft full" onclick="kmtkSwitchCategory('+i+',\'summary\')">'+t('VIEW CATEGORY SUMMARY','LIHAT RINGKASAN KATEGORI')+'</button></section>';
+    return '<section class="card"><div class="section">'+esc(labelFor(h.kmtkGroup.kind,h.kmtkGroup.category))+'</div><p>'+p.done+'/'+p.total+' '+t('score rows submitted','baris markah dihantar')+(complete(h)?' ✓':'')+'</p><div class="responsive-scroll"><table class="summary-table live-summary-table"><thead><tr><th>'+t('Rank','Kedudukan')+'</th><th>'+ (team?t('Team','Pasukan'):t('Archer','Pemanah'))+'</th><th>'+t('Points','Mata')+'</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+x[0]+'</td><td><b>'+esc(x[1])+'</b></td><td>'+x[2]+' / '+x[3]+'</td></tr>').join('')+'</tbody></table></div><button class="btn soft full kmtk-category-summary-button" onclick="kmtkSwitchCategory('+i+',\'summary\')">'+t('VIEW CATEGORY SUMMARY','LIHAT RINGKASAN KATEGORI')+'</button></section>';
   }
   const baseSummary=summary;
   summary=function(){
@@ -354,7 +358,7 @@
   if(currentView==='home'&&getUnfinished()?.kmtkBatch&&document.querySelector('.home .home-menu'))home();
   const style=document.createElement('style');style.textContent=`
 .kmtk-multi-modal .modal-actions{display:grid;grid-template-columns:1fr;gap:8px}.kmtk-choice-list{display:grid;gap:8px;margin:12px 0}.kmtk-choice-list label{display:flex;align-items:center;gap:12px;border:1px solid var(--line,#cbd5e1);padding:12px;border-radius:10px;text-align:left;cursor:pointer}.kmtk-choice-list input,.kmtk-timer-toggle input{width:20px;height:20px;flex:0 0 20px;accent-color:#075a9c}.kmtk-choice-list label:has(input:checked){border-color:#075a9c;background:#e9f2fb;color:#0b2f50}.kmtk-choice-list small{display:block;margin-top:3px;font-size:.8rem}.kmtk-batch-selected{display:flex!important;flex-direction:column;align-items:flex-start;gap:4px;white-space:normal!important;background:#075a9c!important;color:white!important;text-align:left;margin:8px 0!important}.kmtk-batch-selected b,.kmtk-batch-selected small{color:white!important}.kmtk-multi-setup .setup-header h1{font-size:clamp(17px,4.5vw,24px)}.kmtk-roster-format{font-weight:700;color:var(--text,#102f50);margin:3px 0 12px;font-size:.9rem}.kmtk-count{display:grid;grid-template-columns:52px 1fr 52px;align-items:center;text-align:center;border:1px solid #cbd5e1;border-radius:10px;overflow:hidden;margin:0 0 12px}.kmtk-count button{background:#e7eef6;color:#0b2f5b;border:0;min-height:46px;font-size:1.5rem;font-weight:800}.kmtk-count button:disabled{opacity:.45}.kmtk-roster-label{display:block;font-weight:750;margin:10px 0 5px}.kmtk-name-entry{position:relative;display:flex;align-items:center}.kmtk-name-entry input,.kmtk-team-name{width:100%;min-width:0;min-height:46px;border:1px solid var(--line,#cbd5e1)!important;border-radius:11px!important;padding:9px 10px;font-size:16px}.kmtk-name-entry input{padding-right:46px!important}.kmtk-name-entry button{position:absolute;right:1px;top:1px;bottom:1px;width:43px;border:0;border-radius:0 10px 10px 0;background:#e7eef6;color:#0b2f50;font-size:1.4rem;font-weight:850}.kmtk-team-roster{border:1px solid var(--line,#cbd5e1);border-radius:12px;padding:12px;margin:12px 0}.kmtk-team-roster h3{margin:0 0 8px;font-size:1rem}.kmtk-timer-toggle{display:flex;align-items:center;gap:8px;margin:4px 0 8px}.kmtk-category-strip{display:flex;align-items:center;gap:8px;padding:6px;background:var(--card,#fff);flex:0 0 auto;border-bottom:1px solid var(--line,#cbd5e1)}.kmtk-category-strip>span{font-size:.75rem;font-weight:800}.kmtk-category-strip>div,.kmtk-result-tabs{display:flex;flex:1;gap:5px;min-width:0}.kmtk-category-tab{flex:1;min-width:0;border:1px solid #aab8c5;border-radius:9px;background:#edf2f7;color:#0b2f50;font-size:.8rem;font-weight:800;padding:8px 4px;white-space:nowrap}.kmtk-category-tab.done{background:#168151;color:white;border-color:#168151}.kmtk-category-tab.active{background:#075a9c!important;color:white!important;border-color:#075a9c;box-shadow:inset 0 0 0 1px white}.kmtk-result-strip .btn{margin-top:8px}.kmtk-batch-nav{grid-template-columns:1fr 1fr!important}.kmtk-batch-nav.three{grid-template-columns:repeat(3,minmax(0,1fr))!important}.kmtk-result-tabs{margin:8px 0}.kmtk-multi-setup{padding-bottom:100px}.kmtk-multi-setup .start-dock{z-index:5}
-.kmtk-youth-choice{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.kmtk-youth-choice label{min-width:0;gap:7px;padding:10px 8px;overflow-wrap:anywhere}.kmtk-youth-choice label span{min-width:0}.kmtk-youth-choice label b{font-size:.9rem}.kmtk-multi-modal{max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain}.kmtk-category-tab{white-space:normal;overflow-wrap:anywhere;line-height:1.15;min-height:34px}.kmtk-category-strip.kmtk-many-categories{display:block;padding:5px 6px}.kmtk-many-categories>span{display:block;margin:0 0 4px}.kmtk-many-categories>div,.kmtk-result-tabs.kmtk-many-result-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.kmtk-many-categories .kmtk-category-tab{font-size:.76rem;padding:6px 3px}.kmtk-many-result-tabs .kmtk-category-tab{padding:8px 5px}@media(max-width:350px){.kmtk-youth-choice label{font-size:.83rem;padding:8px 6px}.kmtk-youth-choice label b{font-size:.83rem}}
+.kmtk-category-summary-button{margin-top:12px!important}.kmtk-youth-choice{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.kmtk-youth-choice label{min-width:0;gap:7px;padding:10px 8px;overflow-wrap:anywhere}.kmtk-youth-choice label span{min-width:0}.kmtk-youth-choice label b{font-size:.9rem}.kmtk-multi-modal{max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain}.kmtk-category-tab{white-space:normal;overflow-wrap:anywhere;line-height:1.15;min-height:34px}.kmtk-category-strip.kmtk-many-categories{display:block;padding:5px 6px}.kmtk-many-categories>span{display:block;margin:0 0 4px}.kmtk-many-categories>div,.kmtk-result-tabs.kmtk-many-result-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.kmtk-many-categories .kmtk-category-tab{font-size:.76rem;padding:6px 3px}.kmtk-many-result-tabs .kmtk-category-tab{padding:8px 5px}@media(max-width:350px){.kmtk-youth-choice label{font-size:.83rem;padding:8px 6px}.kmtk-youth-choice label b{font-size:.83rem}}
 
 `;document.head.appendChild(style);
 })();

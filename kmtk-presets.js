@@ -8,12 +8,15 @@
   const bm=()=>String(window.getScoreboardLanguage?.()||localStorage.getItem('scoreboard_language_v11')).toLowerCase()==='bm';
   const tr=(en,ms)=>bm()?ms:en;
   const clone=x=>JSON.parse(JSON.stringify(x));
+  // Keep Bxx as the stored age identifier; only the visible code follows the language.
+  const ageCode=a=>String(a||'').replace(/^B(?=\d)/,tr('U','B'));
+  window.kmtkAgeCode=ageCode;
   // The built-in KMTK presets and saved Quick Presets share one visual selection.
   // Keep the choice separate from the KMTK scoring marker (saved KMTK formats
   // still need their original tie-break rules).
   let chosenQuick=null;
   const currentQuick=()=>chosenQuick&&S.presets.includes(chosenQuick)?chosenQuick:null;
-  const selectedKmtk=kind=>!currentQuick()&&S.setup.kmtkPreset?.kind===kind;
+  const selectedKmtk=(kind,age)=>!currentQuick()&&S.setup.kmtkPreset?.kind===kind&&(!age||String(S.setup.kmtkPreset.category||'').split(' ')[0]===age);
   const matchQuick=presetMatch;
   presetMatch=function(p){
     const selected=currentQuick();
@@ -38,14 +41,17 @@
   };
   window.applyKmtkPreset=function(kind,age){
     const next=kmtkSettings(kind,age);if(!next)return;
+    const archerName=S.setup.mode==='personal'?document.getElementById('archerName')?.value:undefined;
     syncSetup();const old=S.setup;
     // Individual formats can be practised by one or multiple archers.
     if(!team(kind))next.mode=old.mode;
     if(old.mode!==next.mode){S.active=[];S.lanes={};S.groups={};}
     else if(next.fixedArcher&&old.fixedArcher){next.fixedArcher.teamName=old.fixedArcher.teamName||'';next.fixedArcher.teamCount=old.fixedArcher.teamCount||1;if(Array.isArray(old.fixedArcher.teamNames))next.fixedArcher.teamNames=[...old.fixedArcher.teamNames];if(Array.isArray(old.fixedArcher.names))next.fixedArcher.names=[...old.fixedArcher.names];}
     chosenQuick=null;S.setup=next;editingPreset=null;savePresetOpen=false;preserveNextScrollY=window.scrollY;setup();
+    if(next.mode==='personal'&&archerName!==undefined){const input=document.getElementById('archerName');if(input)input.value=archerName;}
   };
-  window.chooseKmtkPreset=function(kind){
+  window.chooseKmtkPreset=function(kind,age){
+    if(S.setup.mode==='personal'){if(!team(kind))applyKmtkPreset(kind,age);return;}
     if(!youth(kind)){applyKmtkPreset(kind);return;}
     if(document.getElementById('kmtkCategoryDialog'))return;
     const overlay=document.createElement('div');overlay.id='kmtkCategoryDialog';overlay.className='modal-overlay';
@@ -58,12 +64,18 @@
     baseSetup();const list=document.querySelector('.setup-page .preset-list');
     if(!list||document.getElementById('kmtkPresetGroup'))return;
     const block=document.createElement('div');block.id='kmtkPresetGroup';block.className='kmtk-preset-group';
-    const details={adultIndividual:'50m → 40m → 30m • 6A × 5E × 3R',youthIndividual:'B17 / B15 / B12 • 6A × 6E × 2R',adultTeam:'30m → 40m → 50m • 6A × 1E × 5R',youthTeam:'B17 / B15 / B12 • 3A × 5E × 1R'};
-    block.innerHTML='<div class="section">KMTK 2027</div>'+Object.keys(name).map(k=>{
-      const active=selectedKmtk(k);
-      return '<button type="button" class="btn soft full kmtk-preset'+(active?' kmtk-selected':'')+'" aria-pressed="'+active+'" data-kmtk="'+k+'"><b>'+name[k]+'</b><small>'+details[k]+(active&&S.setup.kmtkPreset.category?' • '+S.setup.kmtkPreset.category:'')+'</small></button>';
+    const ages=Object.keys(ageDistances).map(ageCode).join(' / ');
+    const details={adultIndividual:'50m → 40m → 30m • 6A × 5E × 3R',youthIndividual:ages+' • 6A × 6E × 2R',adultTeam:'30m → 40m → 50m • 6A × 1E × 5R',youthTeam:ages+' • 3A × 5E × 1R'};
+    // Personal practice has exactly four direct, age-specific presets.
+    // Multi-participant and team formats keep the four category dialogs.
+    const personal=S.setup.mode==='personal';
+    const entries=personal?[{kind:'adultIndividual',label:name.adultIndividual,detail:details.adultIndividual},...Object.entries(ageDistances).map(([age,d])=>({kind:'youthIndividual',age,label:'KMTK Individu '+(age==='B12'?'Cilik ':'Remaja ')+ageCode(age),detail:d+'m • 6A × 6E × 2R'}))]:Object.keys(name).map(kind=>({kind,label:name[kind],detail:details[kind]}));
+    block.innerHTML='<div class="section">KMTK 2027</div>'+entries.map(({kind,age,label,detail})=>{
+      const active=selectedKmtk(kind,age);
+      const category=active&&!personal&&S.setup.kmtkPreset.category;
+      return '<button type="button" class="btn soft full kmtk-preset'+(active?' kmtk-selected':'')+'" aria-pressed="'+active+'" data-kmtk="'+kind+'"'+(age?' data-age="'+age+'"':'')+'><b>'+esc(label)+'</b><small>'+detail+(category?' • '+esc(window.kmtkCategoryLabel?.(category)||ageCode(category)):'')+'</small></button>';
     }).join('');
-    block.querySelectorAll('[data-kmtk]').forEach(b=>b.onclick=()=>chooseKmtkPreset(b.dataset.kmtk));list.insertAdjacentElement('afterend',block);
+    block.querySelectorAll('[data-kmtk]').forEach(b=>b.onclick=()=>chooseKmtkPreset(b.dataset.kmtk,b.dataset.age));list.insertAdjacentElement('afterend',block);
   };
   const clear=()=>{chosenQuick=null;delete S.setup.kmtkPreset;};
   const oldMode=setMode;setMode=function(mode){if(mode!==S.setup.mode)clear();return oldMode.apply(this,arguments);};

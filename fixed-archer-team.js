@@ -98,7 +98,7 @@
     search.addEventListener('input',paint);close.onclick=dismiss;
     overlay.addEventListener('click',e=>{if(e.target===overlay)dismiss();});
     overlay.addEventListener('keydown',e=>{if(e.key==='Escape')dismiss();});
-    card.appendChild(title);card.appendChild(hint);if(names.length>5)card.appendChild(search);card.appendChild(list);card.appendChild(close);overlay.appendChild(card);paint();document.body.appendChild(overlay);
+    card.appendChild(title);card.appendChild(hint);if(names.length>5&&!S.setup.kmtkPreset)card.appendChild(search);card.appendChild(list);card.appendChild(close);overlay.appendChild(card);paint();document.body.appendChild(overlay);
   };
   function picker(i){
     return '<button type="button" id="fixedPickerButton'+i+'" class="fixed-picker" aria-label="'+esc(t('Choose archer from list','Pilih pemanah daripada senarai'))+'" aria-haspopup="dialog" onclick="fixedOpenArcherPicker('+i+')"><span aria-hidden="true"></span></button>';

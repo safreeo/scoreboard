@@ -37,13 +37,22 @@ const call=fn=>fn({preventDefault(){},stopPropagation(){}});
    run("applyKmtkPreset('adultIndividual')");assert.equal(run("S.setup.mode"),mode);assertSelected('adultIndividual');
    assert(!run("S.presets.some(p=>presetMatch(p))"));
    run("applyKmtkPreset('youthIndividual','B15')");assert.equal(run("S.setup.mode"),mode);assertSelected('youthIndividual');
-   assert(presetHTML.includes(' • B15'));
+   if(mode==='personal'){assert(presetHTML.includes('kmtk-selected" aria-pressed="true" data-kmtk="youthIndividual" data-age="B15"'));assert(!presetHTML.includes('Berpasukan'));assert(presetHTML.includes('KMTK Individu Remaja U17')&&presetHTML.includes('KMTK Individu Remaja U15')&&presetHTML.includes('KMTK Individu Cilik U12'));}
+   else {assert(presetHTML.includes(' • U15'));assert(presetHTML.includes('KMTK Berpasukan Dewasa')&&presetHTML.includes('KMTK Berpasukan Remaja/Cilik'));}
    run("applyPreset(2)");assert(run("presetMatch(S.presets[2])"));assertSelected(null);
    assert(run("S.setup.kmtkPreset.kind==='youthIndividual'")); // scoring marker preserved
  }
  run("applyKmtkPreset('adultTeam')");assertSelected('adultTeam');
- run("applyKmtkPreset('youthTeam','B12')");assertSelected('youthTeam');assert(presetHTML.includes(' • B12'));
+ run("applyKmtkPreset('youthTeam','B12')");assertSelected('youthTeam');assert(presetHTML.includes(' • U12'));
  run("applyPreset(0)");assertSelected(null);assert(run("presetMatch(S.presets[0])"));
+ run("setMode('personal');localStorage.setItem('scoreboard_language_v11','bm');setup()");
+ assert(presetHTML.includes('KMTK Individu Remaja B17')&&presetHTML.includes('KMTK Individu Remaja B15')&&presetHTML.includes('KMTK Individu Cilik B12'));
+ assert(!presetHTML.includes('data-kmtk="adultTeam"')&&!presetHTML.includes('data-kmtk="youthTeam"'));
+ run("chooseKmtkPreset('youthIndividual','B12')");assertSelected('youthIndividual');assert.equal(run('S.setup.distance'),20);
+ assert(presetHTML.includes('data-kmtk="youthIndividual" data-age="B12"'));
+ run("setMode('team');setup()");assert(presetHTML.includes('B17 / B15 / B12')&&presetHTML.includes('KMTK Berpasukan Dewasa'));
+ run("localStorage.removeItem('scoreboard_language_v11')");
+
  assert(styles.some(css=>css.includes('.kmtk-preset.kmtk-selected{border-color:#075a9c!important;background:#075a9c!important;color:#fff!important')));
  doc.querySelector=originalQuery;
  run("S.presets=originalPresets");
@@ -132,7 +141,7 @@ const call=fn=>fn({preventDefault(){},stopPropagation(){}});
  for(let i=0;i<3;i++)elements.set(i?'fixedTeamName'+i:'fixedTeamName',{value:['Alpha','Bravo','Charlie'][i]});
  const names=['A1','A2','A3','B1','B2','B3','C1','C2','C3'];
  for(let i=0;i<9;i++)elements.set('fixedArcherName'+i,{value:names[i]});
- // Exercise a real button's bound click callback, including live search and
+ // Exercise a real button's bound click callback, without the KMTK search box, and
  // a saved (but not yet active) name. The popup is independent of native selects.
  run("fixedOpenArcherPicker(8)");
  let dialog=elements.get('fixedArcherPickerDialog'),card=dialog.children[0];
@@ -140,8 +149,8 @@ const call=fn=>fn({preventDefault(){},stopPropagation(){}});
  assert.equal(list.children.length,11);
  assert.equal(list.children[0].textContent,'A1');
  assert.equal(list.children[10].textContent,'Inactive');
- const search=card.children.find(n=>n.className==='fixed-picker-search');
- search.value='reserve';search.listeners.input();assert.equal(list.children.length,1);list.children[0].onclick();
+ assert(!card.children.find(n=>n.className==='fixed-picker-search'));
+ list.children.find(n=>n.textContent==='Reserve').onclick();
  assert.equal(elements.get('fixedArcherName8').value,'Reserve');assert(!elements.has('fixedArcherPickerDialog'));
  run("fixedOpenArcherPicker(8)");
  dialog=elements.get('fixedArcherPickerDialog');list=dialog.children[0].children.find(n=>n.className==='fixed-picker-list');

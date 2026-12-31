@@ -17,9 +17,9 @@ run("window.r77HighestLabels=matrix=>resultStatLabels({matrix});window.r77Highes
 load('r109-update.js');load('fixed-archer-team.js');load('kmtk-presets.js');load('kmtk-multi-category.js');
 const json=expr=>JSON.parse(run('JSON.stringify('+expr+')'));
 async function choose(kind,cats){
- run("S.session=null;clearUnfinished();S.setup=JSON.parse(JSON.stringify(DEFAULT_SETUP));startPracticeSetup();S.active=['Ali','Ahmad'];chooseKmtkPreset("+JSON.stringify(kind)+")");
+ run("S.session=null;clearUnfinished();S.setup=JSON.parse(JSON.stringify(DEFAULT_SETUP));startPracticeSetup();S.setup.mode='team';S.active=['Ali','Ahmad'];chooseKmtkPreset("+JSON.stringify(kind)+")");
  assert(elements.get('kmtkCategoryDialog').innerHTML.includes('checkbox'));
- if(kind.startsWith('youth')){const html=elements.get('kmtkCategoryDialog').innerHTML;assert.equal((html.match(/type="checkbox"/g)||[]).length,6);for(const key of ['B17 Lelaki','B17 Perempuan','B15 Lelaki','B15 Perempuan','B12 Lelaki','B12 Perempuan'])assert(html.includes(key));}
+ if(kind.startsWith('youth')){const html=elements.get('kmtkCategoryDialog').innerHTML;assert.equal((html.match(/type="checkbox"/g)||[]).length,6);assert(html.includes('U17 Boys')&&html.includes('U17 Girls')&&html.includes('U15 Boys')&&html.includes('U15 Girls')&&html.includes('U12 Boys')&&html.includes('U12 Girls'));for(const key of ['B17 Lelaki','B17 Perempuan','B15 Lelaki','B15 Perempuan','B12 Lelaki','B12 Perempuan'])assert(html.includes(key));}
  for(const c of cats)run('kmtkToggleCategory('+JSON.stringify(c)+',true)');
  await run('kmtkConfirmCategories()');assert(sandbox.rendered.includes('CHANGE CATEGORIES'));
 }
@@ -40,13 +40,27 @@ function finishCategory(v){
  assert(run('allSessionComplete()'));
 }
 (async()=>{
+ // Personal buttons apply a preset directly, with no gender or roster dialog.
+ elements.set('archerName',{value:'Personal Test'});
+ run("S.setup.mode='personal';chooseKmtkPreset('adultIndividual')");
+ assert.equal(run('S.setup.kmtkPreset.kind'),'adultIndividual');assert.equal(run('S.setup.mode'),'personal');assert.equal(run('S.setup.kmtkPreset.category'),null);
+ assert(!elements.has('kmtkCategoryDialog'));assert.equal(elements.get('archerName').value,'Personal Test');
+ for(const [age,d] of [['B17',30],['B15',25],['B12',20]]){
+   run('chooseKmtkPreset("youthIndividual",'+JSON.stringify(age)+')');
+   assert.equal(run('S.setup.kmtkPreset.category'),age);assert.equal(run('S.setup.distance'),d);assert(!elements.has('kmtkCategoryDialog'));assert.equal(run('S.setup.mode'),'personal');
+ }
+ run("chooseKmtkPreset('adultTeam')");assert.equal(run('S.setup.mode'),'personal');assert(!elements.has('kmtkCategoryDialog'));
+ await run('startSession()');assert.equal(run('S.session.archers.length'),1);assert.equal(run('S.session.archers[0].name'),'Personal Test');assert.equal(run('currentPracticeDistance()'),20);
+ run('S.session=null;clearUnfinished()');elements.delete('archerName');
+ console.log('PASS personal direct individual presets, name retained, no gender/roster dialog or team preset');
+
  await choose('adultIndividual',['Lelaki','Wanita']);
  await setRoster(0,['Ahmad','Ali']);await setRoster(1,['Siti','Aina']);
  assert(sandbox.rendered.includes('kmtkName1_1')&&sandbox.rendered.includes('50m/40m/30m')&&sandbox.rendered.includes('6A × 5E × 3R'));
- // The actual searchable picker uses active names first, and updates one category slot.
+ // The simplified picker uses active names first, has no search input, and updates one category slot.
  run('kmtkOpenNamePicker(0,1)');const picker=elements.get('kmtkNamePicker'),card=picker.children[0],list=card.children.find(x=>x.className==='fixed-picker-list');
  assert.equal(list.children[0].textContent,'Ali');
- const search=card.children.find(x=>x.className==='fixed-picker-search');search.value='ali';search.listeners.input();assert.equal(list.children.length,1);list.children[0].onclick();
+ assert(!card.children.find(x=>x.className==='fixed-picker-search'));assert(list.children.length>=4);list.children[0].onclick();
  run("kmtkSetName(0,1,'AHMAD');kmtkStartBatch()");assert.equal(run('S.session'),null);
  run("kmtkSetName(0,1,'Ali');kmtkStartBatch()");
  assert.equal(run('S.session.archers.length'),2);assert.equal(run('currentPracticeDistance()'),50);
@@ -85,7 +99,7 @@ function finishCategory(v){
    submit(5-i);
  }
  await switchCat(0);assert.equal(run('S.session.archers[0].scores[0][0][0]'),'5');
- run('summary()');assert(sandbox.rendered.includes('B17 Boys · 30m')&&sandbox.rendered.includes('B15 Girls · 25m')&&sandbox.rendered.includes('B12 Girls · 20m'));
+ run('summary()');assert(sandbox.rendered.includes('kmtk-category-summary-button'));assert(styles.some(c=>c.includes('.kmtk-category-summary-button{margin-top:12px!important}')));assert(sandbox.rendered.includes('U17 Boys · 30m')&&sandbox.rendered.includes('U15 Girls · 25m')&&sandbox.rendered.includes('U12 Girls · 20m'));
  // Reload through the persisted package with the selected category and every score.
  await switchCat(1);run('S.session=null;resumeUnfinished()');assert.equal(run('currentPracticeDistance()'),25);assert.equal(run('getUnfinished().kmtkBatch.sessions[2].archers[0].scores[0][0][0]'),'3');
  for(let i=0;i<3;i++){await switchCat(i);finishCategory(5-i);}
@@ -99,6 +113,9 @@ function finishCategory(v){
  // independent score engines, separate rankings/reports and the same age distances.
  const six=['B17 Lelaki','B17 Perempuan','B15 Lelaki','B15 Perempuan','B12 Lelaki','B12 Perempuan'];
  const youthScores=[5,4,3,2,1,'M'],youthDistances=[30,30,25,25,20,20];
+ run("S.session=null;clearUnfinished();startPracticeSetup();S.setup.mode='team';localStorage.setItem('scoreboard_language_v11','bm');chooseKmtkPreset('youthIndividual')");
+ const bmDialog=elements.get('kmtkCategoryDialog').innerHTML;for(const c of six)assert(bmDialog.includes('<b>'+c+'</b>'));assert(!bmDialog.includes('<b>U17'));
+ run("closeModal('kmtkCategoryDialog');localStorage.removeItem('scoreboard_language_v11')");
  await choose('youthIndividual',six);
  for(let i=0;i<6;i++)await setRoster(i,['Youth '+i+' A','Youth '+i+' B']);
  run('kmtkStartBatch()');
@@ -119,9 +136,9 @@ function finishCategory(v){
  assert.deepEqual(json('S.history.slice(0,6).map(h=>historyRanking(h)[0].metrics.total)'),[360,288,216,144,72,0]);
  assert.deepEqual(json('S.history.slice(0,6).map(h=>h.setup.distance)'),youthDistances);
  run('kmtkPrintCategories(S.history.slice(0,6))');
- for(const d of ['B17 Boys · 30m','B17 Girls · 30m','B15 Boys · 25m','B15 Girls · 25m','B12 Boys · 20m','B12 Girls · 20m'])assert(pdf.includes(d));
+ for(const d of ['U17 Boys · 30m','U17 Girls · 30m','U15 Boys · 25m','U15 Girls · 25m','U12 Boys · 20m','U12 Girls · 20m'])assert(pdf.includes(d));
  await run('kmtkShareCategories(S.history.slice(0,6))');
- assert(decodeURIComponent(shareURL).includes('B17 Boys · 30m')&&decodeURIComponent(shareURL).includes('B17 Girls · 30m'));
+ assert(decodeURIComponent(shareURL).includes('U17 Boys · 30m')&&decodeURIComponent(shareURL).includes('U17 Girls · 30m'));
  run("localStorage.setItem('scoreboard_language_v11','bm');summary()");
  for(const d of six)assert(sandbox.rendered.includes(d));
  run("localStorage.removeItem('scoreboard_language_v11')");
@@ -131,7 +148,7 @@ function finishCategory(v){
  await choose('youthIndividual',['B15 Perempuan']);await setRoster(0,['Existing Archer']);run('kmtkStartBatch()');submit(5);
  run("let legacyPackage=getUnfinished();legacyPackage.session.kmtkGroup.category='B15';legacyPackage.session.setup.kmtkPreset.category='B15';legacyPackage.kmtkBatch.sessions[0]=legacyPackage.session;put('as_unfinished_session',legacyPackage);S.session=null;resumeUnfinished()");
  assert.equal(run('S.session.kmtkGroup.category'),'B15');assert.equal(run('S.session.archers[0].scores[0][0][0]'),'5');assert.equal(run('currentPracticeDistance()'),25);
- run('summary()');assert(sandbox.rendered.includes('B15 · 25m')&&!sandbox.rendered.includes('undefinedm'));
+ run('summary()');assert(sandbox.rendered.includes('U15 · 25m')&&!sandbox.rendered.includes('undefinedm'));
  console.log('PASS old age-only unfinished records remain readable');
 
  await choose('youthIndividual',['B12 Perempuan']);await setRoster(0,['Standard Archer']);run('kmtkStandardSetup()');
