@@ -22,6 +22,12 @@ async function choose(kind,cats){
  if(kind.startsWith('youth')){const html=elements.get('kmtkCategoryDialog').innerHTML;assert.equal((html.match(/type="checkbox"/g)||[]).length,6);assert(html.includes('U17 Boys')&&html.includes('U17 Girls')&&html.includes('U15 Boys')&&html.includes('U15 Girls')&&html.includes('U12 Boys')&&html.includes('U12 Girls'));for(const key of ['B17 Lelaki','B17 Perempuan','B15 Lelaki','B15 Perempuan','B12 Lelaki','B12 Perempuan'])assert(html.includes(key));}
  for(const c of cats)run('kmtkToggleCategory('+JSON.stringify(c)+',true)');
  await run('kmtkConfirmCategories()');assert(sandbox.rendered.includes('CHANGE CATEGORIES'));
+ assert.equal((sandbox.rendered.match(/class="section kmtk-section-highlight"/g)||[]).length,cats.length);
+ for(const c of cats)assert(sandbox.rendered.includes('class="section kmtk-section-highlight">'+run('kmtkCategoryLabel('+JSON.stringify(c)+')')+'</div>'));
+ assert(sandbox.rendered.includes('<span aria-hidden="true">▼</span>'));
+ assert(styles.some(css=>css.includes('.setup-page .kmtk-section-highlight{display:block;background:#075a9c;color:#fff!important')));
+ assert(styles.some(css=>css.includes('.kmtk-name-entry button span{font-size:11px;font-weight:900;line-height:1')));
+ if(kind.endsWith('Team'))assert.equal((sandbox.rendered.match(/class="kmtk-section-highlight"/g)||[]).length,cats.length);
 }
 async function setRoster(i,names,teams=[]){
  const count=teams.length||names.length;
@@ -159,6 +165,8 @@ function finishCategory(v){
    const cats=kind==='adultTeam'?['Lelaki','Wanita']:six;await choose(kind,cats);
    for(let i=0;i<cats.length;i++)await setRoster(i,Array.from({length:i===0?6:3},(_,j)=>kind+' '+i+' Archer '+j),i===0?['Alpha','Bravo']:['Alpha']);
    assert(sandbox.rendered.includes('Number of Teams')&&sandbox.rendered.includes('Archer 3'));
+   assert.equal((sandbox.rendered.match(/<h3 class="kmtk-section-highlight">Team 1<\/h3>/g)||[]).length,cats.length);
+   assert(sandbox.rendered.includes('<h3 class="kmtk-section-highlight">Team 2</h3>'));
    run('kmtkStartBatch()');
    for(let i=0;i<cats.length;i++){
      await switchCat(i);
