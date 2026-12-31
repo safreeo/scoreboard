@@ -1,4 +1,4 @@
-const CACHE_NAME = "scoreboard-v1.1.110-r235";
+const CACHE_NAME = "scoreboard-v1.1.111-r236";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -46,9 +46,11 @@ const APP_SHELL = [
   "./r157-update.js",
   "./elimination-guide.js",
   "./fixed-archer-team.js",
-  "./fixed-archer-team.js?v=10",
+  "./fixed-archer-team.js?v=11",
   "./kmtk-presets.js",
   "./kmtk-presets.js?v=4",
+  "./kmtk-multi-category.js",
+  "./kmtk-multi-category.js?v=1",
   "./manifest.webmanifest",
   "./assets/scoreboard-logo.png",
   "./assets/icon-192.png",
@@ -57,7 +59,7 @@ const APP_SHELL = [
   "./assets/referee-whistle.mp3",
   "./manifest.webmanifest?v=1214",
   "./style.css?v=1247",
-  "./app.js?v=1260",
+  "./app.js?v=1261",
   "./r75-update.js?v=1166",
   "./r76-update.js?v=1166",
   "./r78-update.js?v=1167",
@@ -77,8 +79,8 @@ const APP_SHELL = [
   "./r94-update.js?v=1166",
   "./r97-update.js?v=1166",
   "./r98-update.js?v=1166",
-  "./r99-update.js?v=1197",
-  "./r109-update.js?v=1193",
+  "./r99-update.js?v=1198",
+  "./r109-update.js?v=1194",
   "./r110-update.js?v=1166",
   "./r111-update.js?v=1168",
   "./r112-update.js?v=1166",

@@ -33,8 +33,8 @@
   };
 
   /* Latest PDF renderer: split Multiple Distances into one table per distance. */
-  window.r76Print=function(h,o){
-    const layout=window.scoreboardReportPrint,bm=isBM(),setup=h.setup||DEFAULT_SETUP,ranking=historyRanking(h),dt=(typeof shortDateTime==='function'?shortDateTime(h.completedAt||h.date):{date:'',day:'',time:''}),w=window.open('','_blank');if(!w)return;
+  window.r76Print=function(h,o,fragment=false){
+    const layout=window.scoreboardReportPrint,bm=isBM(),setup=h.setup||DEFAULT_SETUP,ranking=historyRanking(h),dt=(typeof shortDateTime==='function'?shortDateTime(h.completedAt||h.date):{date:'',day:'',time:''}),w=fragment?null:window.open('','_blank');if(!fragment&&!w)return;
     const T=bm?{title:'Keputusan Terperinci Memanah',date:'Tarikh / Hari / Masa',loc:'Lokasi',dist:'Jarak',face:'Muka Sasaran',matrix:'Matriks',format:'Format',summary:'Ringkasan Pemarkahan',rank:'Kedudukan',archer:'Pemanah',total:'Jumlah',score:'Markah %',avg:'Purata',round:'ROUND',end:'End'}:{title:'Archery Detailed Results',date:'Date / Day / Time',loc:'Location',dist:'Distance',face:'Target Face',matrix:'Matrix',format:'Format',summary:'Scoring Summary',rank:'Rank',archer:'Archer',total:'Total',score:'Score %',avg:'Average',round:'ROUND',end:'End'};
     const [l1,l2]=r77HighestLabels(setup.matrix);
     // Match the on-screen Ranking Summary: include one score column per distance.
@@ -100,7 +100,9 @@
     };
     const breakdown=o.has('breakdown')?ranking.map(item=>layout.block(`<h3>${esc(item.archer.name)} — ${bm?'Ketepatan & Pecahan Mata':'Accuracy & Point Breakdown'}</h3>${printableBreakdown(item.archer)}`,matrixValues(setup.matrix).length<=12,'report-breakdown')).join(''):'';
     const title=h.title&&h.title!=='Archery Detailed Results'?h.title:T.title;
-    w.document.write(`<!doctype html><html><head><title>${esc(title)}</title><style>${layout.css}</style></head><body>${layout.block(`<h1>${esc(title)}</h1>${meta}`,true,'report-meta')}${details}${arrowDetails}${breakdown}<div class="footer">PWA: SCOREBOARD</div><script>window.onload=()=>setTimeout(()=>window.print(),150)<\/script></body></html>`);w.document.close();
+    const content=layout.block(`<h1>${esc(title)}</h1>${meta}`,true,'report-meta')+details+arrowDetails+breakdown;
+    if(fragment)return content;
+    w.document.write(`<!doctype html><html><head><title>${esc(title)}</title><style>${layout.css}</style></head><body>${content}<div class="footer">PWA: SCOREBOARD</div><script>window.onload=()=>setTimeout(()=>window.print(),150)<\/script></body></html>`);w.document.close();
   };
 
   function enhanceUI(){

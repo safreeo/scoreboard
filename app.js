@@ -5,7 +5,7 @@
    ========================================================= */
 
 const A = document.getElementById("app");
-const SCOREBOARD_BUILD_INFO = Object.freeze({version:"1.1.110",date:"30 December 2026"});
+const SCOREBOARD_BUILD_INFO = Object.freeze({version:"1.1.111",date:"31 December 2026"});
 
 const LS = (key, fallback) => {
   try {
@@ -4496,14 +4496,15 @@ function updateEditedEnd() {
 
   a.locked[round - 1][end - 1] = true;
 
-  if (S.session?.savedToHistory && S.history?.[0]) {
+  const savedIndex = S.session?.savedToHistory ? S.history.findIndex(h => h.id === S.session.id) : -1;
+  if (savedIndex >= 0) {
     const synced = JSON.parse(JSON.stringify(S.session));
     delete synced.savedToHistory;
-    synced.completedAt = S.history[0].completedAt || new Date().toISOString();
+    synced.completedAt = S.history[savedIndex].completedAt || new Date().toISOString();
     synced.setup = { ...S.setup };
-    synced.title = S.history[0].title || synced.title || "Archery Detailed Results";
-    synced.note = S.history[0].note || synced.note || "";
-    S.history[0] = synced;
+    synced.title = S.history[savedIndex].title || synced.title || "Archery Detailed Results";
+    synced.note = S.history[savedIndex].note || synced.note || "";
+    S.history[savedIndex] = synced;
     save();
   }
 
@@ -6104,7 +6105,7 @@ function historyPage(
 
 
     <div class="history-bulk-bar">
-      <span id="historySelectedCount">${historySelected.size} selected</span>
+      <span id="historySelectedCount">${window.kmtkHistorySelectionCount?.() ?? historySelected.size} selected</span>
       <div class="history-bulk-actions">
         <button type="button" class="btn danger mini" onclick="deleteSelectedHistory()" ${historySelected.size ? "" : "disabled"}>DELETE SELECTED</button>
         <button type="button" class="btn danger mini history-delete-all" onclick="deleteAllHistory()" ${S.history.length ? "" : "disabled"}>DELETE ALL</button>
@@ -6141,7 +6142,7 @@ function toggleHistorySelection(index, checked) {
   if (card) card.classList.toggle('selected', checked);
 
   const count = document.getElementById('historySelectedCount');
-  if (count) count.textContent = `${historySelected.size} selected`;
+  if (count) count.textContent = `${window.kmtkHistorySelectionCount?.() ?? historySelected.size} selected`;
 
   const deleteSelected = document.querySelector('.history-bulk-actions .btn:not(.history-delete-all)');
   if (deleteSelected) deleteSelected.disabled = historySelected.size === 0;
@@ -6150,7 +6151,8 @@ function toggleHistorySelection(index, checked) {
 function deleteSelectedHistory() {
   const indexes = [...historySelected].filter(i => S.history[i]).sort((a,b) => b-a);
   if (!indexes.length) return;
-  if (!confirm(`Delete ${indexes.length} selected practice session${indexes.length === 1 ? "" : "s"}?\n\nThis action cannot be undone.`)) return;
+  const selectedCount = window.kmtkHistorySelectionCount?.() ?? indexes.length;
+  if (!confirm(`Delete ${selectedCount} selected practice session${selectedCount === 1 ? "" : "s"}?\n\nThis action cannot be undone.`)) return;
   indexes.forEach(i => S.history.splice(i, 1));
   historySelected.clear();
   save();
@@ -6183,7 +6185,7 @@ function historyDistances() {
     // Multiple-distance sessions: expose every distance ever used so
     // each one can be selected independently in Practice History.
     const multiDistances =
-      setup.multi?.distances ||
+      (h.kmtkGroup && setup.distanceMode !== "multiple" ? [] : setup.multi?.distances) ||
       h.multi?.distances ||
       [];
 
@@ -6249,7 +6251,7 @@ function filteredHistory() {
           if (singleDistance) sessionDistances.push(singleDistance);
 
           const multiDistances =
-            (setup.fixedArcher?.version === 1 ? [] : setup.multi?.distances) ||
+            (setup.fixedArcher?.version === 1 || (h.kmtkGroup && setup.distanceMode !== "multiple") ? [] : setup.multi?.distances) ||
             h.multi?.distances ||
             [];
 
@@ -6327,6 +6329,7 @@ function historyListHTML() {
   }
 
 
+  const seenKmtk = new Set();
   return list
     .map(
       item => {
@@ -6339,6 +6342,11 @@ function historyListHTML() {
           item.index;
 
 
+        if (h.kmtkGroup?.version === 1 && window.kmtkHistoryCard) {
+          if (seenKmtk.has(h.kmtkGroup.id)) return "";
+          seenKmtk.add(h.kmtkGroup.id);
+          return window.kmtkHistoryCard(h,index);
+        }
         const dt =
           shortDateTime(
             h.completedAt ||
@@ -11016,6 +11024,7 @@ function userManualHTML() {
       <details class="manual-accordion"><summary>10. Corrections & Review</summary><div class="manual-accordion-body"><h4>Correct Scores</h4><p>Use the available Undo and score-editing controls to correct entries.</p><h4>Review Results</h4><ol><li>Review Summary before finishing.</li><li>Open completed sessions from Practice History to inspect Detailed Results and share them.</li></ol></div></details>
       <details class="manual-accordion"><summary>11. Language, Location & Backups</summary><div class="manual-accordion-body"><h4>Language</h4><p>Select ENG or BM on Home to change language.</p><h4>Archer List</h4><p>In Team mode, register names first as a reusable master Archer List. Select the archers for the current session. Delete names through Manage (Archer List) when needed.</p><h4>Location</h4><p>Automatic location detection requires browser permission and can be deselected when offered.</p><h4>Data Backup</h4><p class="manual-tip">Back up or export records in Settings before changing devices or clearing browser data.</p></div></details>
       <details class="manual-accordion"><summary>12. Quick Presets</summary><div class="manual-accordion-body"><p>Quick Presets let you reuse frequently used practice settings.</p><h4>Use a Preset</h4><p>Tap a saved preset to load its configuration.</p><h4>Create a Preset</h4><ol><li>Configure the practice format and settings.</li><li>Enable Save as Quick Preset.</li><li>Enter a preset name and save.</li></ol><h4>Manage Presets</h4><p>Use the edit icon to modify a preset or the dustbin icon to delete it.</p><p class="manual-tip"><b>Tip:</b> Review the loaded settings before starting.</p></div></details>
+      <details class="manual-accordion"><summary>KMTK 2027 — Multi-Category Scoring</summary><div class="manual-accordion-body"><ol><li>Select one of the four KMTK presets and tick one or more categories (Men/Women or B17/B15/B12).</li><li>Set the number of archers or teams for each category. Choose registered names with the picker or type names manually.</li><li>Start scoring. Use the category tabs to switch; each retains its own distance, scores and progress. A running timer must be stopped before switching.</li><li>Open Live Summary to view separate category rankings. Finish when every category is complete.</li><li>Practice History groups the categories together. Open a category for Detailed Results or choose Share/Print Selected Categories for a combined report.</li></ol><p>Save &amp; Exit keeps the whole unfinished session so it can be resumed. KMTK category formats and rosters are fixed after scoring starts.</p></div></details>
       <details class="manual-accordion"><summary>13. Manage Scoring Matrix</summary><div class="manual-accordion-body"><h4>Select a Matrix</h4><p>Open Manage Scoring Matrix to review and select the scoring values used for a session.</p><h4>Manage Matrices</h4><p>Use the available management controls to configure scoring options. Use the dustbin icon to delete a custom matrix.</p><p class="manual-tip"><b>Important:</b> Check the selected matrix before starting. It determines the score buttons, totals and point breakdown.</p></div></details>
       <details class="manual-accordion"><summary>14. Scoring Page Controls & Current Ranking</summary><div class="manual-accordion-body"><h4>Scoring Page Controls</h4><p>The available controls depend on the active format and session.</p><ul><li>Round, End and Arrows/End.</li><li>Check Points (CP).</li><li>Lane, Group and Timer.</li></ul><p>Use the relevant control to review or adjust an available setting.</p><h4>Current Ranking</h4><p>Select Summary to view scores and ranking during the session. Rankings reflect scores recorded so far and may change as scoring continues.</p></div></details>
       <details class="manual-accordion"><summary>15. Contact & Feedback</summary><div class="manual-accordion-body"><h4>Send Feedback</h4><ol><li>Open Application Info → Contact &amp; Feedback.</li><li>Rate the app, including usability, speed, scoring accuracy, timer and sharing.</li><li>Add comments or report an issue in the available fields.</li><li>Use the provided submission or sharing option.</li></ol></div></details>
@@ -11038,6 +11047,7 @@ function userManualHTML() {
       <details class="manual-accordion"><summary>10. Pembetulan & Semakan Markah</summary><div class="manual-accordion-body"><h4>Betulkan Markah</h4><p>Gunakan fungsi Undo dan sunting markah yang tersedia untuk membuat pembetulan.</p><h4>Semak Keputusan</h4><ol><li>Semak Summary sebelum tamat sesi.</li><li>Buka sesi lengkap dalam Sejarah Latihan untuk melihat dan berkongsi Keputusan Terperinci.</li></ol></div></details>
       <details class="manual-accordion"><summary>11. Bahasa, Lokasi & Sandaran</summary><div class="manual-accordion-body"><h4>Bahasa</h4><p>Pilih ENG atau BM pada skrin utama untuk menukar bahasa.</p><h4>Senarai Pemanah</h4><p>Dalam mod Pasukan, daftar nama pemanah sebagai senarai utama yang boleh digunakan semula. Pilih pemanah untuk sesi semasa. Padam nama melalui Manage (Archer List) apabila perlu.</p><h4>Lokasi</h4><p>Pengesanan lokasi automatik memerlukan kebenaran pelayar dan boleh dinyahpilih apabila tersedia.</p><h4>Sandaran Data</h4><p class="manual-tip">Buat sandaran atau eksport rekod dalam Tetapan sebelum bertukar peranti atau memadam data pelayar.</p></div></details>
       <details class="manual-accordion"><summary>12. Quick Presets</summary><div class="manual-accordion-body"><p>Quick Presets membolehkan tetapan latihan yang kerap digunakan dipilih semula.</p><h4>Gunakan Preset</h4><p>Tekan preset yang disimpan untuk memuatkan tetapan.</p><h4>Cipta Preset</h4><ol><li>Lengkapkan format dan tetapan latihan.</li><li>Aktifkan Save as Quick Preset.</li><li>Masukkan nama preset dan simpan.</li></ol><h4>Urus Preset</h4><p>Gunakan ikon sunting untuk mengubah preset atau ikon tong sampah untuk memadamnya.</p><p class="manual-tip"><b>Tip:</b> Semak tetapan sebelum memulakan sesi.</p></div></details>
+      <details class="manual-accordion"><summary>KMTK 2027 — Pemarkahan Pelbagai Kategori</summary><div class="manual-accordion-body"><ol><li>Pilih salah satu daripada empat preset KMTK dan tandakan satu atau lebih kategori (Lelaki/Wanita atau B17/B15/B12).</li><li>Tetapkan bilangan pemanah atau pasukan bagi setiap kategori. Pilih nama berdaftar atau taip nama secara manual.</li><li>Mulakan pemarkahan. Gunakan tab kategori untuk bertukar; jarak, markah dan kemajuan kekal berasingan. Hentikan pemasa yang berjalan sebelum bertukar.</li><li>Buka Live Summary untuk melihat kedudukan setiap kategori. Tamatkan sesi apabila semua kategori selesai.</li><li>Sejarah Latihan mengumpulkan kategori bersama. Buka kategori untuk Keputusan Terperinci atau pilih Kongsi/Cetak Kategori Dipilih untuk laporan gabungan.</li></ol><p>Simpan &amp; Keluar menyimpan keseluruhan sesi yang belum selesai untuk disambung. Format dan senarai peserta KMTK dikekalkan selepas sesi bermula.</p></div></details>
       <details class="manual-accordion"><summary>13. Manage Scoring Matrix</summary><div class="manual-accordion-body"><h4>Pilih Matriks</h4><p>Buka Manage Scoring Matrix untuk menyemak dan memilih nilai markah bagi sesi.</p><h4>Urus Matriks</h4><p>Gunakan kawalan pengurusan matriks untuk menetapkan pilihan pemarkahan. Gunakan ikon tong sampah untuk memadam matriks tersuai.</p><p class="manual-tip"><b>Penting:</b> Semak matriks sebelum bermula kerana ia menentukan butang markah, jumlah skor dan pecahan mata.</p></div></details>
       <details class="manual-accordion"><summary>14. Kawalan Scoring Page & Kedudukan Semasa</summary><div class="manual-accordion-body"><h4>Kawalan Scoring Page</h4><p>Kawalan yang tersedia bergantung pada format serta sesi aktif.</p><ul><li>Round, End dan Arrows/End.</li><li>Check Points (CP).</li><li>Lane, Group dan Timer.</li></ul><p>Gunakan kawalan berkaitan untuk menyemak atau mengubah tetapan yang dibenarkan.</p><h4>Kedudukan Semasa</h4><p>Pilih Summary untuk melihat markah dan kedudukan semasa. Kedudukan berdasarkan markah yang sudah direkod dan boleh berubah sepanjang sesi.</p></div></details>
       <details class="manual-accordion"><summary>15. Contact & Feedback</summary><div class="manual-accordion-body"><h4>Hantar Maklum Balas</h4><ol><li>Buka Info Aplikasi → Contact &amp; Feedback.</li><li>Berikan penilaian terhadap kemudahan penggunaan, kelajuan, ketepatan markah, pemasa dan perkongsian.</li><li>Tambah komen atau laporkan masalah dalam ruangan yang tersedia.</li><li>Gunakan pilihan penghantaran atau perkongsian yang disediakan.</li></ol></div></details>

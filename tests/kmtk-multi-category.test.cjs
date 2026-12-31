@@ -1,0 +1,125 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert/strict'),path=require('path');
+process.chdir(path.resolve(__dirname,'..'));
+const memory=new Map(),elements=new Map(),styles=[];
+const timerRoot={nodes:new Map(),querySelector(s){if(!this.nodes.has(s))this.nodes.set(s,{textContent:'',dataset:{},onclick:null});return this.nodes.get(s)},querySelectorAll(){return []}};
+let shareURL='',pdf='',tick=null;
+function node(tag){return {tag,children:[],value:'',textContent:'',className:'',attributes:{},listeners:{},appendChild(child){this.children.push(child);return child},replaceChildren(){this.children=[]},querySelectorAll(){return []},setAttribute(k,v){this.attributes[k]=v},addEventListener(k,v){this.listeners[k]=v},remove(){if(this.id)elements.delete(this.id)},focus(){},click(){if(tag==='a')shareURL=this.href}}}
+elements.set('app',{innerHTML:''});
+const doc={getElementById:id=>elements.get(id)||null,querySelector:s=>s==='.r106-timer'?timerRoot:null,querySelectorAll:()=>[],addEventListener(){},createElement:node,head:{appendChild(el){styles.push(el.textContent||'')}},body:{appendChild(el){if(el.id)elements.set(el.id,el)}}};
+const sandbox={console,document:doc,localStorage:{getItem:k=>memory.get(k)||null,setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k)},window:null,navigator:{},location:{},history:{},alert:msg=>sandbox.lastAlert=msg,confirm:()=>true,requestAnimationFrame:()=>{},setTimeout:()=>{},clearTimeout(){},setInterval(fn){tick=fn;return 1},clearInterval(){tick=null},queueMicrotask,scrollY:0,addEventListener(){},open:()=>({document:{write(html){pdf=html},close(){}},focus(){},print(){}})};
+sandbox.window=sandbox;vm.createContext(sandbox);const run=code=>vm.runInContext(code,sandbox);
+const load=f=>run(fs.readFileSync(f,'utf8'));
+run(fs.readFileSync('app.js','utf8').replace('initialiseApp();\n/* R157','/* R157'));
+run("setup=()=>{};home=()=>{};captureLocation=()=>{};page=(html,view)=>{window.rendered=html;currentView=view};S.gps=false;S.archers=['Ahmad','Ali','Azman','Siti','Aina'];S.active=['Ali','Ahmad'];");
+load('r87-update.js');load('r99-update.js');load('report-print-layout.js');
+sandbox.MutationObserver=class {observe(){}};
+run("window.r77HighestLabels=matrix=>resultStatLabels({matrix});window.r77HighestCounts=(a,m)=>resultStatLabels({matrix:m}).map(v=>scoreCountFor(a,v));window.r78Format=s=>s.arrows+'A × '+s.ends+'E × '+s.rounds+'R';window.r76OutputDialog=(kind,index)=>{window.pdfDialog=[kind,index]};");
+load('r109-update.js');load('fixed-archer-team.js');load('kmtk-presets.js');load('kmtk-multi-category.js');
+const json=expr=>JSON.parse(run('JSON.stringify('+expr+')'));
+async function choose(kind,cats){
+ run("S.session=null;clearUnfinished();S.setup=JSON.parse(JSON.stringify(DEFAULT_SETUP));startPracticeSetup();S.active=['Ali','Ahmad'];chooseKmtkPreset("+JSON.stringify(kind)+")");
+ assert(elements.get('kmtkCategoryDialog').innerHTML.includes('checkbox'));
+ for(const c of cats)run('kmtkToggleCategory('+JSON.stringify(c)+',true)');
+ await run('kmtkConfirmCategories()');assert(sandbox.rendered.includes('CHANGE CATEGORIES'));
+}
+async function setRoster(i,names,teams=[]){
+ const count=teams.length||names.length;
+ for(let j=1;j<count;j++)await run('kmtkChangeCount('+i+',1)');
+ names.forEach((n,j)=>run('kmtkSetName('+i+','+j+','+JSON.stringify(n)+')'));
+ teams.forEach((n,j)=>run('kmtkSetTeamName('+i+','+j+','+JSON.stringify(n)+')'));
+}
+async function switchCat(i){await run('kmtkSwitchCategory('+i+')');}
+function submit(v){run("getEnd(activeArcher(),currentRoundNo(),currentEndNo()).fill("+JSON.stringify(String(v))+");submitCurrentEnd()");}
+function finishCategory(v){
+ for(let j=0;j<2000&&!run('allSessionComplete()');j++){
+  if(run('S.session.roundReady')){run('startNextRound()');continue;}
+  if(run('allArchersRoundComplete(currentRoundNo())')&&!run('fixedRoundView()')){run('finishRound()');continue;}
+  submit(v);
+ }
+ assert(run('allSessionComplete()'));
+}
+(async()=>{
+ await choose('adultIndividual',['Lelaki','Wanita']);
+ await setRoster(0,['Ahmad','Ali']);await setRoster(1,['Siti','Aina']);
+ assert(sandbox.rendered.includes('kmtkName1_1')&&sandbox.rendered.includes('50m/40m/30m')&&sandbox.rendered.includes('6A × 5E × 3R'));
+ // The actual searchable picker uses active names first, and updates one category slot.
+ run('kmtkOpenNamePicker(0,1)');const picker=elements.get('kmtkNamePicker'),card=picker.children[0],list=card.children.find(x=>x.className==='fixed-picker-list');
+ assert.equal(list.children[0].textContent,'Ali');
+ const search=card.children.find(x=>x.className==='fixed-picker-search');search.value='ali';search.listeners.input();assert.equal(list.children.length,1);list.children[0].onclick();
+ run("kmtkSetName(0,1,'AHMAD');kmtkStartBatch()");assert.equal(run('S.session'),null);
+ run("kmtkSetName(0,1,'Ali');kmtkStartBatch()");
+ assert.equal(run('S.session.archers.length'),2);assert.equal(run('currentPracticeDistance()'),50);
+ assert(sandbox.rendered.includes('kmtk-category-strip')&&sandbox.rendered.includes('Men')&&sandbox.rendered.includes('Women'));
+ run("enterScore('5')");await switchCat(1);assert.equal(run('activeArcher().name'),'Siti');assert.equal(run('getEnd(activeArcher(),1,1)[0]'),'');
+ submit(4);await switchCat(0);assert.equal(run('getEnd(activeArcher(),1,1)[0]'),'5');
+ submit(5);finishCategory(5);
+ assert(run('allSessionComplete()'));assert(sandbox.rendered.includes('NEXT CATEGORY'));
+ assert.equal(run('S.history.length'),0);
+ run('showExitDialog()');assert(elements.get('exitDialog').innerHTML.includes('SAVE &amp; EXIT')||elements.get('exitDialog').innerHTML.includes('SAVE & EXIT'));
+ run('saveAndExit()');assert.equal(run('S.session'),null);assert.equal(run('getUnfinished().kmtkBatch.sessions.length'),2);
+ run('resumePausedSession()');assert.equal(run('S.session.kmtkGroup.category'),'Lelaki');assert(run('allSessionComplete()'));
+ await switchCat(1);assert(run('S.session.archers[0].locked[0][0]'));finishCategory(4);
+ await run('finishSession()');assert.equal(run('getUnfinished()'),null);assert.equal(run('S.history.length'),2);
+ assert.equal(run('S.history[0].kmtkGroup.id'),run('S.history[1].kmtkGroup.id'));
+ assert.equal(run('historyRanking(S.history[0])[0].metrics.total'),450);assert.equal(run('historyRanking(S.history[1])[0].metrics.total'),360);
+ assert(sandbox.rendered.includes('SHARE SELECTED CATEGORIES')&&sandbox.rendered.includes('PRINT SELECTED CATEGORIES'));
+ run("historyFilters={archer:'ALL',period:'ALL',distance:'ALL'}");assert.equal((run('historyListHTML()').match(/class="card history-item/g)||[]).length,1);
+ run("kmtkSelectHistory(0,true)");assert.equal(run('historySelected.size'),2);assert.equal(run('kmtkHistorySelectionCount()'),1);
+ run("kmtkSelectHistory(0,false)");assert.equal(run('historySelected.size'),0);
+ run('kmtkPrintCategories(S.history.slice(0,2))');assert(pdf.includes('Men · 50m/40m/30m')&&pdf.includes('Women · 50m/40m/30m')&&pdf.includes('Accuracy & Point Breakdown'));
+ assert.equal((pdf.match(/PWA: SCOREBOARD/g)||[]).length,1);
+ run('kmtkPrintCategories([S.history[1]],false)');assert(pdf.includes('Women ·')&&!pdf.includes('Men ·')&&!pdf.includes('Accuracy & Point Breakdown'));
+ run("S.history.slice(0,2).forEach(h=>h.location='Putatan, Sabah')");await run('kmtkShareCategories(S.history.slice(0,2))');
+ const share=decodeURIComponent(shareURL);assert(share.includes('Men ·')&&share.includes('Women ·')&&share.includes('450/450')&&share.includes('360/450')&&share.endsWith('Loc: Putatan, Sabah'));
+ // Edit a non-first archived category, ensuring only its own history record changes.
+ run("S.session.idx=0;S.session.currentRound=1;S.session.currentEnd=1;editMode=true;editEnd=1;getEnd(activeArcher(),1,1)[0]='3';updateEditedEnd()");
+ assert.equal(run('historyRanking(S.history[0])[0].metrics.total'),450);
+ assert.equal(run('historyRanking(S.history[1]).find(x=>x.archer.name==="Siti").metrics.total'),359);
+ console.log('PASS adult individual 2+2, picker, duplicate check, draft arrow, independent progress, resume Home, grouped history, selected PDF/WhatsApp, archived edit');
+
+ await choose('youthIndividual',['B17','B15','B12']);
+ await setRoster(0,['U17 A','U17 B']);await setRoster(1,['U15 A','U15 B']);await setRoster(2,['U12 A']);run('kmtkStartBatch()');
+ for(const [i,d,n] of [[0,30,2],[1,25,2],[2,20,1]]){
+   await switchCat(i);assert.equal(run('currentPracticeDistance()'),d);assert.equal(run('S.session.archers.length'),n);assert.equal(run('S.setup.arrows'),6);assert.equal(run('S.setup.rounds'),2);
+   submit(5-i);
+ }
+ await switchCat(0);assert.equal(run('S.session.archers[0].scores[0][0][0]'),'5');
+ run('summary()');assert(sandbox.rendered.includes('B17 · 30m')&&sandbox.rendered.includes('B15 · 25m')&&sandbox.rendered.includes('B12 · 20m'));
+ // Reload through the persisted package with the selected category and every score.
+ await switchCat(1);run('S.session=null;resumeUnfinished()');assert.equal(run('currentPracticeDistance()'),25);assert.equal(run('getUnfinished().kmtkBatch.sessions[2].archers[0].scores[0][0][0]'),'3');
+ for(let i=0;i<3;i++){await switchCat(i);finishCategory(5-i);}
+ await run('finishSession()');assert.deepEqual(json('S.history.slice(0,3).map(h=>h.setup.distance)'),[30,25,20]);
+ assert.deepEqual(json('S.history.slice(0,3).map(h=>historyRanking(h)[0].metrics.total)'),[360,288,216]);
+ run("historyFilters={archer:'U12 A',period:'ALL',distance:'30'}");assert.equal(run('filteredHistory().length'),0);
+ run("historyFilters={archer:'U12 A',period:'ALL',distance:'20'}");assert.equal((run('historyListHTML()').match(/class="card history-item/g)||[]).length,1);
+ console.log('PASS youth individual 2+2+1, exact distances, independent progress, all-category live summary and distance filtering');
+
+ for(const kind of ['adultTeam','youthTeam']){
+   const cats=kind==='adultTeam'?['Lelaki','Wanita']:['B17','B15','B12'];await choose(kind,cats);
+   for(let i=0;i<cats.length;i++)await setRoster(i,Array.from({length:i===0?6:3},(_,j)=>kind+' '+i+' Archer '+j),i===0?['Alpha','Bravo']:['Alpha']);
+   assert(sandbox.rendered.includes('Number of Teams')&&sandbox.rendered.includes('Archer 3'));
+   run('kmtkStartBatch()');
+   for(let i=0;i<cats.length;i++){
+     await switchCat(i);
+     assert.equal(run('S.session.archers.length'),i===0?6:3);
+     assert.equal(run('S.setup.fixedArcher.teamCount'),i===0?2:1);
+     assert.deepEqual(json('S.setup.fixedArcher.distances'),kind==='adultTeam'?[30,40,50]:Array(3).fill([30,25,20][i]));
+     assert.equal(run('S.timer.shoot'),kind==='adultTeam'?120:180);
+     if(kind==='youthTeam'&&i===0){
+       const key=run('kmtkSharedTimerKey(S.session)');assert(key);run('timerPage()');timerRoot.querySelector('[data-r106-start]').onclick({preventDefault(){},stopPropagation(){}});assert(tick);
+       timerRoot.querySelector('[data-r106-back]').onclick({preventDefault(){},stopPropagation(){}});await switchCat(1);assert(!tick);assert.notEqual(run('kmtkSharedTimerKey(S.session)'),key);await switchCat(0);
+     }
+     finishCategory(5-i);
+   }
+   await run('finishSession()');
+   const records=run('S.history.slice(0,'+cats.length+')');
+   const expected=kind==='adultTeam'?[450,360]:[225,180,135];
+   assert.deepEqual(json('S.history.slice(0,'+cats.length+').map(h=>fixedTeamResults(h)[0].total)'),expected);
+   run('kmtkPrintCategories(S.history.slice(0,'+cats.length+'))');
+   assert(pdf.includes('Accuracy &amp; Point Breakdown')&&pdf.includes('Alpha')&&pdf.includes('Bravo')&&!pdf.includes('undefined'));
+   await run('kmtkShareCategories(S.history.slice(0,'+cats.length+'))');
+   assert(decodeURIComponent(shareURL).includes('Team score: '+expected[0]+'/'+expected[0]+' pts'));
+   console.log('PASS '+kind+' separate team rosters, category distances, timer, rankings, reports and totals');
+ }
+ console.log('PASS all four multi-category KMTK formats');
+})().catch(err=>{console.error(err);process.exitCode=1});
