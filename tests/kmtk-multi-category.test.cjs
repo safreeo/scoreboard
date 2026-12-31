@@ -19,6 +19,7 @@ const json=expr=>JSON.parse(run('JSON.stringify('+expr+')'));
 async function choose(kind,cats){
  run("S.session=null;clearUnfinished();S.setup=JSON.parse(JSON.stringify(DEFAULT_SETUP));startPracticeSetup();S.active=['Ali','Ahmad'];chooseKmtkPreset("+JSON.stringify(kind)+")");
  assert(elements.get('kmtkCategoryDialog').innerHTML.includes('checkbox'));
+ if(kind.startsWith('youth')){const html=elements.get('kmtkCategoryDialog').innerHTML;assert.equal((html.match(/type="checkbox"/g)||[]).length,6);for(const key of ['B17 Lelaki','B17 Perempuan','B15 Lelaki','B15 Perempuan','B12 Lelaki','B12 Perempuan'])assert(html.includes(key));}
  for(const c of cats)run('kmtkToggleCategory('+JSON.stringify(c)+',true)');
  await run('kmtkConfirmCategories()');assert(sandbox.rendered.includes('CHANGE CATEGORIES'));
 }
@@ -77,14 +78,14 @@ function finishCategory(v){
  assert.equal(run('historyRanking(S.history[1]).find(x=>x.archer.name==="Siti").metrics.total'),359);
  console.log('PASS adult individual 2+2, picker, duplicate check, draft arrow, independent progress, resume Home, grouped history, selected PDF/WhatsApp, archived edit');
 
- await choose('youthIndividual',['B17','B15','B12']);
+ await choose('youthIndividual',['B17 Lelaki','B15 Perempuan','B12 Perempuan']);
  await setRoster(0,['U17 A','U17 B']);await setRoster(1,['U15 A','U15 B']);await setRoster(2,['U12 A']);run('kmtkStartBatch()');
  for(const [i,d,n] of [[0,30,2],[1,25,2],[2,20,1]]){
    await switchCat(i);assert.equal(run('currentPracticeDistance()'),d);assert.equal(run('S.session.archers.length'),n);assert.equal(run('S.setup.arrows'),6);assert.equal(run('S.setup.rounds'),2);
    submit(5-i);
  }
  await switchCat(0);assert.equal(run('S.session.archers[0].scores[0][0][0]'),'5');
- run('summary()');assert(sandbox.rendered.includes('B17 · 30m')&&sandbox.rendered.includes('B15 · 25m')&&sandbox.rendered.includes('B12 · 20m'));
+ run('summary()');assert(sandbox.rendered.includes('B17 Boys · 30m')&&sandbox.rendered.includes('B15 Girls · 25m')&&sandbox.rendered.includes('B12 Girls · 20m'));
  // Reload through the persisted package with the selected category and every score.
  await switchCat(1);run('S.session=null;resumeUnfinished()');assert.equal(run('currentPracticeDistance()'),25);assert.equal(run('getUnfinished().kmtkBatch.sessions[2].archers[0].scores[0][0][0]'),'3');
  for(let i=0;i<3;i++){await switchCat(i);finishCategory(5-i);}
@@ -94,8 +95,51 @@ function finishCategory(v){
  run("historyFilters={archer:'U12 A',period:'ALL',distance:'20'}");assert.equal((run('historyListHTML()').match(/class="card history-item/g)||[]).length,1);
  console.log('PASS youth individual 2+2+1, exact distances, independent progress, all-category live summary and distance filtering');
 
+ // Each age has two distinct new categories; selecting all six yields six
+ // independent score engines, separate rankings/reports and the same age distances.
+ const six=['B17 Lelaki','B17 Perempuan','B15 Lelaki','B15 Perempuan','B12 Lelaki','B12 Perempuan'];
+ const youthScores=[5,4,3,2,1,'M'],youthDistances=[30,30,25,25,20,20];
+ await choose('youthIndividual',six);
+ for(let i=0;i<6;i++)await setRoster(i,['Youth '+i+' A','Youth '+i+' B']);
+ run('kmtkStartBatch()');
+ assert(sandbox.rendered.includes('kmtk-many-categories'));
+ assert.equal((sandbox.rendered.match(/onclick="kmtkSwitchCategory\(/g)||[]).length,6);
+ for(let i=0;i<6;i++){
+   await switchCat(i);assert.equal(run('currentPracticeDistance()'),youthDistances[i]);
+   assert.equal(run('S.session.kmtkGroup.category'),six[i]);
+   assert.equal(run('S.setup.kmtkPreset.category'),six[i]);
+   submit(youthScores[i]);
+ }
+ await switchCat(1);assert.equal(run('S.session.archers[0].scores[0][0][0]'),'4');
+ await switchCat(0);assert.equal(run('S.session.archers[0].scores[0][0][0]'),'5');
+ run("S.session=null;resumePausedSession()");assert.equal(run('getUnfinished().kmtkBatch.sessions.length'),6);
+ for(let i=0;i<6;i++){await switchCat(i);finishCategory(youthScores[i]);}
+ await run('finishSession()');
+ assert.deepEqual(json('S.history.slice(0,6).map(h=>h.kmtkGroup.category)'),six);
+ assert.deepEqual(json('S.history.slice(0,6).map(h=>historyRanking(h)[0].metrics.total)'),[360,288,216,144,72,0]);
+ assert.deepEqual(json('S.history.slice(0,6).map(h=>h.setup.distance)'),youthDistances);
+ run('kmtkPrintCategories(S.history.slice(0,6))');
+ for(const d of ['B17 Boys · 30m','B17 Girls · 30m','B15 Boys · 25m','B15 Girls · 25m','B12 Boys · 20m','B12 Girls · 20m'])assert(pdf.includes(d));
+ await run('kmtkShareCategories(S.history.slice(0,6))');
+ assert(decodeURIComponent(shareURL).includes('B17 Boys · 30m')&&decodeURIComponent(shareURL).includes('B17 Girls · 30m'));
+ run("localStorage.setItem('scoreboard_language_v11','bm');summary()");
+ for(const d of six)assert(sandbox.rendered.includes(d));
+ run("localStorage.removeItem('scoreboard_language_v11')");
+ console.log('PASS youth all six age+gender categories, bilingual labels, same-age separate scores, resume, rank and export');
+
+ // Preserve R236 age-only data without guessing gender or changing the scores.
+ await choose('youthIndividual',['B15 Perempuan']);await setRoster(0,['Existing Archer']);run('kmtkStartBatch()');submit(5);
+ run("let legacyPackage=getUnfinished();legacyPackage.session.kmtkGroup.category='B15';legacyPackage.session.setup.kmtkPreset.category='B15';legacyPackage.kmtkBatch.sessions[0]=legacyPackage.session;put('as_unfinished_session',legacyPackage);S.session=null;resumeUnfinished()");
+ assert.equal(run('S.session.kmtkGroup.category'),'B15');assert.equal(run('S.session.archers[0].scores[0][0][0]'),'5');assert.equal(run('currentPracticeDistance()'),25);
+ run('summary()');assert(sandbox.rendered.includes('B15 · 25m')&&!sandbox.rendered.includes('undefinedm'));
+ console.log('PASS old age-only unfinished records remain readable');
+
+ await choose('youthIndividual',['B12 Perempuan']);await setRoster(0,['Standard Archer']);run('kmtkStandardSetup()');
+ assert.equal(run('S.setup.distance'),20);assert.equal(run('S.setup.kmtkPreset.category'),'B12 Perempuan');
+ console.log('PASS single-category standard-setup conversion');
+
  for(const kind of ['adultTeam','youthTeam']){
-   const cats=kind==='adultTeam'?['Lelaki','Wanita']:['B17','B15','B12'];await choose(kind,cats);
+   const cats=kind==='adultTeam'?['Lelaki','Wanita']:six;await choose(kind,cats);
    for(let i=0;i<cats.length;i++)await setRoster(i,Array.from({length:i===0?6:3},(_,j)=>kind+' '+i+' Archer '+j),i===0?['Alpha','Bravo']:['Alpha']);
    assert(sandbox.rendered.includes('Number of Teams')&&sandbox.rendered.includes('Archer 3'));
    run('kmtkStartBatch()');
@@ -103,17 +147,17 @@ function finishCategory(v){
      await switchCat(i);
      assert.equal(run('S.session.archers.length'),i===0?6:3);
      assert.equal(run('S.setup.fixedArcher.teamCount'),i===0?2:1);
-     assert.deepEqual(json('S.setup.fixedArcher.distances'),kind==='adultTeam'?[30,40,50]:Array(3).fill([30,25,20][i]));
+     assert.deepEqual(json('S.setup.fixedArcher.distances'),kind==='adultTeam'?[30,40,50]:Array(3).fill(youthDistances[i]));
      assert.equal(run('S.timer.shoot'),kind==='adultTeam'?120:180);
      if(kind==='youthTeam'&&i===0){
        const key=run('kmtkSharedTimerKey(S.session)');assert(key);run('timerPage()');timerRoot.querySelector('[data-r106-start]').onclick({preventDefault(){},stopPropagation(){}});assert(tick);
        timerRoot.querySelector('[data-r106-back]').onclick({preventDefault(){},stopPropagation(){}});await switchCat(1);assert(!tick);assert.notEqual(run('kmtkSharedTimerKey(S.session)'),key);await switchCat(0);
      }
-     finishCategory(5-i);
+     finishCategory(kind==='adultTeam'?5-i:youthScores[i]);
    }
    await run('finishSession()');
    const records=run('S.history.slice(0,'+cats.length+')');
-   const expected=kind==='adultTeam'?[450,360]:[225,180,135];
+   const expected=kind==='adultTeam'?[450,360]:[225,180,135,90,45,0];
    assert.deepEqual(json('S.history.slice(0,'+cats.length+').map(h=>fixedTeamResults(h)[0].total)'),expected);
    run('kmtkPrintCategories(S.history.slice(0,'+cats.length+'))');
    assert(pdf.includes('Accuracy &amp; Point Breakdown')&&pdf.includes('Alpha')&&pdf.includes('Bravo')&&!pdf.includes('undefined'));

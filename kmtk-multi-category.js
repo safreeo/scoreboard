@@ -7,9 +7,20 @@
   const labels={adultIndividual:'KMTK Individu Dewasa',youthIndividual:'KMTK Individu Remaja/Cilik',adultTeam:'KMTK Berpasukan Dewasa',youthTeam:'KMTK Berpasukan Remaja/Cilik'};
   const age={B17:30,B15:25,B12:20};
   const isTeam=k=>k.endsWith('Team'), isYouth=k=>k.startsWith('youth');
-  const categories=k=>isYouth(k)?Object.keys(age):['Lelaki','Wanita'];
-  const categoryLabel=c=>c==='Lelaki'?t('Men','Lelaki'):c==='Wanita'?t('Women','Wanita'):c;
-  const categoryDistance=(kind,c)=>isYouth(kind)?age[c]+'m':isTeam(kind)?'30m/40m/50m':'50m/40m/30m';
+  // Store a stable age+gender key for each youth category. Age alone still
+  // resolves the shooting distance, and existing R236 age-only records remain
+  // readable without guessing anyone's gender or rewriting their scores.
+  const youthSex=['Lelaki','Perempuan'];
+  const categories=k=>isYouth(k)?Object.keys(age).flatMap(a=>youthSex.map(sex=>a+' '+sex)):['Lelaki','Wanita'];
+  const ageFor=c=>String(c||'').match(/^(B17|B15|B12)(?: (?:Lelaki|Perempuan))?$/)?.[1]||null;
+  const categoryLabel=c=>{
+    if(c==='Lelaki')return t('Men','Lelaki');
+    if(c==='Wanita')return t('Women','Wanita');
+    const a=ageFor(c);
+    if(a&&c!==a)return a+' '+(c.endsWith('Lelaki')?t('Boys','Lelaki'):t('Girls','Perempuan'));
+    return c;
+  };
+  const categoryDistance=(kind,c)=>isYouth(kind)?age[ageFor(c)]+'m':isTeam(kind)?'30m/40m/50m':'50m/40m/30m';
   const labelFor=(kind,c)=>categoryLabel(c)+' · '+categoryDistance(kind,c);
   const fmt=s=>s.arrows+'A × '+s.ends+'E × '+s.rounds+'R';
   const alertUser=m=>typeof scoreboardAlert==='function'?scoreboardAlert(m):alert(m);
@@ -41,7 +52,7 @@
     syncSetup();
     choice={kind,selected:new Set(draft?.kind===kind?draft.rosters.map(r=>r.category):[]),fromDraft:!!draft};
     const overlay=document.createElement('div');overlay.id='kmtkCategoryDialog';overlay.className='modal-overlay';
-    overlay.innerHTML='<div class="modal-card kmtk-multi-modal"><h3>'+esc(labels[kind])+'</h3><p>'+t('Select one or more categories','Pilih satu atau lebih kategori')+'</p><div class="kmtk-choice-list">'+categories(kind).map(c=>'<label><input type="checkbox" '+(choice.selected.has(c)?'checked':'')+' onchange="kmtkToggleCategory(\''+c+'\',this.checked)"><span><b>'+esc(categoryLabel(c))+'</b><small>'+categoryDistance(kind,c)+'</small></span></label>').join('')+'</div><div class="modal-actions"><button class="btn primary" onclick="kmtkConfirmCategories()">'+t('CONTINUE','TERUSKAN')+'</button><button class="btn soft" onclick="closeModal(\'kmtkCategoryDialog\')">'+t('CANCEL','BATAL')+'</button></div></div>';
+    overlay.innerHTML='<div class="modal-card kmtk-multi-modal"><h3>'+esc(labels[kind])+'</h3><p>'+t('Select one or more categories','Pilih satu atau lebih kategori')+'</p><div class="kmtk-choice-list'+(isYouth(kind)?' kmtk-youth-choice':'')+'">'+categories(kind).map(c=>'<label><input type="checkbox" '+(choice.selected.has(c)?'checked':'')+' onchange="kmtkToggleCategory(\''+c+'\',this.checked)"><span><b>'+esc(categoryLabel(c))+'</b><small>'+categoryDistance(kind,c)+'</small></span></label>').join('')+'</div><div class="modal-actions"><button class="btn primary" onclick="kmtkConfirmCategories()">'+t('CONTINUE','TERUSKAN')+'</button><button class="btn soft" onclick="closeModal(\'kmtkCategoryDialog\')">'+t('CANCEL','BATAL')+'</button></div></div>';
     document.body.appendChild(overlay);
   };
   window.kmtkToggleCategory=(c,on)=>{if(choice&&categories(choice.kind).includes(c)){if(on)choice.selected.add(c);else choice.selected.delete(c);}};
@@ -59,7 +70,7 @@
     const team=isTeam(draft.kind);
     page('<div class="setup-page kmtk-multi-setup"><div class="setup-header page-main-header page-head-blue"><h1>'+t('PRACTICE SETUP','TETAPAN LATIHAN')+'</h1><button class="btn page-header-back" onclick="kmtkCancelRoster()">‹ '+t('Back','Kembali')+'</button></div><section class="setup-card"><div class="section">KMTK 2027</div><button class="btn full kmtk-batch-selected" onclick="chooseKmtkPreset(\''+draft.kind+'\')"><b>'+esc(labels[draft.kind])+'</b><small>'+draft.rosters.map(r=>esc(categoryLabel(r.category))).join(' / ')+'</small></button><button class="btn soft full" onclick="chooseKmtkPreset(\''+draft.kind+'\')">'+t('CHANGE CATEGORIES','TUKAR KATEGORI')+'</button>'+(draft.rosters.length===1?'<button class="btn soft full" onclick="kmtkStandardSetup()">'+t('USE STANDARD SETUP','GUNA TETAPAN STANDARD')+'</button>':'')+'</section>'+
       draft.rosters.map((r,i)=>{
-        const s=kmtkSettings(draft.kind,isYouth(draft.kind)?r.category:null),count=team?r.teams.length:r.names.length;
+        const s=kmtkSettings(draft.kind,isYouth(draft.kind)?ageFor(r.category):null),count=team?r.teams.length:r.names.length;
         const countControl='<div class="kmtk-count"><button type="button" onclick="kmtkChangeCount('+i+',-1)" '+(count===1?'disabled':'')+'>−</button><strong>'+count+'</strong><button type="button" onclick="kmtkChangeCount('+i+',1)" '+(count===maxCount?'disabled':'')+'>+</button></div>';
         return '<section class="setup-card kmtk-roster-card"><div class="section">'+esc(categoryLabel(r.category))+'</div><p class="kmtk-roster-format">'+categoryDistance(draft.kind,r.category)+' • 80cm • '+fmt(s)+' • 5-1</p><label class="field-label">'+(team?t('Number of Teams','Bilangan Pasukan'):t('Number of Archers','Bilangan Pemanah'))+'</label>'+countControl+
           (team?r.teams.map((n,j)=>'<div class="kmtk-team-roster"><h3>'+t('Team ','Pasukan ')+(j+1)+'</h3><label class="kmtk-roster-label">'+t('Team Name','Nama Pasukan')+'</label><input class="kmtk-team-name" value="'+esc(n)+'" placeholder="'+t('Enter team name','Masukkan nama pasukan')+'" oninput="kmtkSetTeamName('+i+','+j+',this.value)">'+Array.from({length:3},(_,a)=>nameInput(i,3*j+a,t('Archer ','Pemanah ')+(a+1)+' ('+s.fixedArcher.distances[a]+'m)',r.names[3*j+a])).join('')+'</div>').join(''):r.names.map((n,j)=>nameInput(i,j,t('Archer ','Pemanah ')+(j+1),n)).join(''))+'</section>';
@@ -79,7 +90,7 @@
   window.kmtkStandardSetup=function(){
     if(draft?.rosters.length!==1)return;
     const {kind,rosters,timer}=draft,r=rosters[0];draft=null;choice=null;
-    applyKmtkPreset(kind,isYouth(kind)?r.category:null);
+    applyKmtkPreset(kind,isYouth(kind)?ageFor(r.category):null);
     S.setup.kmtkPreset.category=r.category;S.setup.timer=timer;
     if(isTeam(kind)){
       S.setup.fixedArcher.teamCount=r.teams.length;S.setup.fixedArcher.teamName=r.teams[0];S.setup.fixedArcher.teamNames=r.teams;S.setup.fixedArcher.names=r.names;
@@ -158,7 +169,7 @@
     // Team labels likewise need only be unique within their own ranking.
     const now=new Date().toISOString(),stamp=Date.now(),id='kmtk-'+stamp+'-'+Math.random().toString(36).slice(2,10);
     const records=rosters.map((r,i)=>{
-      const s=kmtkSettings(kind,isYouth(kind)?r.category:null);s.mode=team||r.names.length>1?'team':'personal';s.timer=draft.timer;
+      const s=kmtkSettings(kind,isYouth(kind)?ageFor(r.category):null);s.mode=team||r.names.length>1?'team':'personal';s.timer=draft.timer;
       s.kmtkPreset.category=r.category;
       if(team)Object.assign(s.fixedArcher,{teamName:r.teams[0],teamNames:r.teams,teamCount:r.teams.length,names:r.names});
       const archers=r.names.map((name,j)=>({name,r:1,e:1,joinedAtRound:1,joinedAtEnd:1,
@@ -204,7 +215,7 @@
   const baseHome=home;home=function(){draft=null;choice=null;return baseHome.apply(this,arguments);};
   // Category switch appears even when a category contains just one archer.
   function tabs(){
-    return '<div class="kmtk-category-strip"><span>'+t('Category','Kategori')+'</span><div>'+batch.sessions.map((h,i)=>'<button class="kmtk-category-tab '+(i===batch.active?'active ':'')+(complete(h)?'done':'')+'" aria-pressed="'+(i===batch.active)+'" onclick="kmtkSwitchCategory('+i+')">'+esc(categoryLabel(h.kmtkGroup.category))+(complete(h)?' ✓':'')+'</button>').join('')+'</div></div>';
+    return '<div class="kmtk-category-strip'+(batch.sessions.length>3?' kmtk-many-categories':'')+'"><span>'+t('Category','Kategori')+'</span><div>'+batch.sessions.map((h,i)=>'<button class="kmtk-category-tab '+(i===batch.active?'active ':'')+(complete(h)?'done':'')+'" aria-pressed="'+(i===batch.active)+'" onclick="kmtkSwitchCategory('+i+')">'+esc(categoryLabel(h.kmtkGroup.category))+(complete(h)?' ✓':'')+'</button>').join('')+'</div></div>';
   }
   const basePage=page;
   page=function(html,view){
@@ -212,7 +223,7 @@
     if(activeBatch()&&view==='summary'&&!html.includes('kmtk-overview'))html=html.replace('</section>','</section><section class="card"><div class="section">'+esc(labelFor(batch.kind,S.session.kmtkGroup.category))+'</div><button class="btn soft full" onclick="summary()">'+t('ALL CATEGORIES','SEMUA KATEGORI')+'</button></section>');
     if(view==='detail'&&member(S.history[viewHistoryIndex])){
       const h=S.history[viewHistoryIndex],others=historyGroup(h);
-      const strip='<section class="card kmtk-result-strip"><div class="section">'+esc(labels[h.kmtkGroup.kind]||'KMTK')+'</div><div class="kmtk-result-tabs">'+others.map(x=>'<button class="kmtk-category-tab '+(x.index===viewHistoryIndex?'active':'')+'" onclick="detailedResult('+x.index+')">'+esc(categoryLabel(x.record.kmtkGroup.category))+'</button>').join('')+'</div>'+(others.length>1?'<button class="btn green full" onclick="kmtkExportDialog('+viewHistoryIndex+',\'whatsapp\')">'+t('SHARE SELECTED CATEGORIES','KONGSI KATEGORI DIPILIH')+'</button><button class="btn primary full" onclick="kmtkExportDialog('+viewHistoryIndex+',\'pdf\')">'+t('PRINT SELECTED CATEGORIES','CETAK KATEGORI DIPILIH')+'</button>':'')+'</section>';
+      const strip='<section class="card kmtk-result-strip"><div class="section">'+esc(labels[h.kmtkGroup.kind]||'KMTK')+'</div><div class="kmtk-result-tabs'+(others.length>3?' kmtk-many-result-tabs':'')+'">'+others.map(x=>'<button class="kmtk-category-tab '+(x.index===viewHistoryIndex?'active':'')+'" onclick="detailedResult('+x.index+')">'+esc(categoryLabel(x.record.kmtkGroup.category))+'</button>').join('')+'</div>'+(others.length>1?'<button class="btn green full" onclick="kmtkExportDialog('+viewHistoryIndex+',\'whatsapp\')">'+t('SHARE SELECTED CATEGORIES','KONGSI KATEGORI DIPILIH')+'</button><button class="btn primary full" onclick="kmtkExportDialog('+viewHistoryIndex+',\'pdf\')">'+t('PRINT SELECTED CATEGORIES','CETAK KATEGORI DIPILIH')+'</button>':'')+'</section>';
       html=html.replace(/(<div class="result-page">[\s\S]*?<div class="top result-top">[\s\S]*?<\/div>)/,'$1'+strip);
     }
     return basePage.call(this,html,view);
@@ -294,7 +305,7 @@
   window.kmtkExportDialog=function(index,kind){
     const h=S.history[index];if(!member(h))return;
     document.getElementById('kmtkExportDialog')?.remove();
-    const o=document.createElement('div');o.id='kmtkExportDialog';o.className='modal-overlay';o.innerHTML='<div class="modal-card kmtk-multi-modal"><h3>'+ (kind==='pdf'?t('PRINT / SAVE PDF','CETAK / SIMPAN PDF'):t('SHARE TO WHATSAPP','KONGSI KE WHATSAPP'))+'</h3><p>'+t('Select categories to include','Pilih kategori untuk disertakan')+'</p><div class="kmtk-choice-list">'+historyGroup(h).map(x=>'<label><input type="checkbox" data-kmtk-export="'+x.index+'" checked> '+esc(labelFor(h.kmtkGroup.kind,x.record.kmtkGroup.category))+'</label>').join('')+'</div>'+(kind==='pdf'?'<label class="kmtk-timer-toggle"><input type="checkbox" id="kmtkExportBreakdown" checked> '+t('Accuracy & Point Breakdown','Ketepatan & Pecahan Mata')+'</label>':'')+'<div class="modal-actions"><button class="btn '+(kind==='pdf'?'primary':'green')+'" onclick="kmtkRunExport(\''+kind+'\')">'+t('CONTINUE','TERUSKAN')+'</button><button class="btn soft" onclick="closeModal(\'kmtkExportDialog\')">'+t('CANCEL','BATAL')+'</button></div></div>';document.body.appendChild(o);
+    const o=document.createElement('div');o.id='kmtkExportDialog';o.className='modal-overlay';o.innerHTML='<div class="modal-card kmtk-multi-modal"><h3>'+ (kind==='pdf'?t('PRINT / SAVE PDF','CETAK / SIMPAN PDF'):t('SHARE TO WHATSAPP','KONGSI KE WHATSAPP'))+'</h3><p>'+t('Select categories to include','Pilih kategori untuk disertakan')+'</p><div class="kmtk-choice-list'+(isYouth(h.kmtkGroup.kind)?' kmtk-youth-choice':'')+'">'+historyGroup(h).map(x=>'<label><input type="checkbox" data-kmtk-export="'+x.index+'" checked> '+esc(labelFor(h.kmtkGroup.kind,x.record.kmtkGroup.category))+'</label>').join('')+'</div>'+(kind==='pdf'?'<label class="kmtk-timer-toggle"><input type="checkbox" id="kmtkExportBreakdown" checked> '+t('Accuracy & Point Breakdown','Ketepatan & Pecahan Mata')+'</label>':'')+'<div class="modal-actions"><button class="btn '+(kind==='pdf'?'primary':'green')+'" onclick="kmtkRunExport(\''+kind+'\')">'+t('CONTINUE','TERUSKAN')+'</button><button class="btn soft" onclick="closeModal(\'kmtkExportDialog\')">'+t('CANCEL','BATAL')+'</button></div></div>';document.body.appendChild(o);
   };
   function shareText(records){
     const first=records[0],dt=shortDateTime(first.completedAt||first.date),rule='--------------------------------------------------';
@@ -343,5 +354,7 @@
   if(currentView==='home'&&getUnfinished()?.kmtkBatch&&document.querySelector('.home .home-menu'))home();
   const style=document.createElement('style');style.textContent=`
 .kmtk-multi-modal .modal-actions{display:grid;grid-template-columns:1fr;gap:8px}.kmtk-choice-list{display:grid;gap:8px;margin:12px 0}.kmtk-choice-list label{display:flex;align-items:center;gap:12px;border:1px solid var(--line,#cbd5e1);padding:12px;border-radius:10px;text-align:left;cursor:pointer}.kmtk-choice-list input,.kmtk-timer-toggle input{width:20px;height:20px;flex:0 0 20px;accent-color:#075a9c}.kmtk-choice-list label:has(input:checked){border-color:#075a9c;background:#e9f2fb;color:#0b2f50}.kmtk-choice-list small{display:block;margin-top:3px;font-size:.8rem}.kmtk-batch-selected{display:flex!important;flex-direction:column;align-items:flex-start;gap:4px;white-space:normal!important;background:#075a9c!important;color:white!important;text-align:left;margin:8px 0!important}.kmtk-batch-selected b,.kmtk-batch-selected small{color:white!important}.kmtk-multi-setup .setup-header h1{font-size:clamp(17px,4.5vw,24px)}.kmtk-roster-format{font-weight:700;color:var(--text,#102f50);margin:3px 0 12px;font-size:.9rem}.kmtk-count{display:grid;grid-template-columns:52px 1fr 52px;align-items:center;text-align:center;border:1px solid #cbd5e1;border-radius:10px;overflow:hidden;margin:0 0 12px}.kmtk-count button{background:#e7eef6;color:#0b2f5b;border:0;min-height:46px;font-size:1.5rem;font-weight:800}.kmtk-count button:disabled{opacity:.45}.kmtk-roster-label{display:block;font-weight:750;margin:10px 0 5px}.kmtk-name-entry{position:relative;display:flex;align-items:center}.kmtk-name-entry input,.kmtk-team-name{width:100%;min-width:0;min-height:46px;border:1px solid var(--line,#cbd5e1)!important;border-radius:11px!important;padding:9px 10px;font-size:16px}.kmtk-name-entry input{padding-right:46px!important}.kmtk-name-entry button{position:absolute;right:1px;top:1px;bottom:1px;width:43px;border:0;border-radius:0 10px 10px 0;background:#e7eef6;color:#0b2f50;font-size:1.4rem;font-weight:850}.kmtk-team-roster{border:1px solid var(--line,#cbd5e1);border-radius:12px;padding:12px;margin:12px 0}.kmtk-team-roster h3{margin:0 0 8px;font-size:1rem}.kmtk-timer-toggle{display:flex;align-items:center;gap:8px;margin:4px 0 8px}.kmtk-category-strip{display:flex;align-items:center;gap:8px;padding:6px;background:var(--card,#fff);flex:0 0 auto;border-bottom:1px solid var(--line,#cbd5e1)}.kmtk-category-strip>span{font-size:.75rem;font-weight:800}.kmtk-category-strip>div,.kmtk-result-tabs{display:flex;flex:1;gap:5px;min-width:0}.kmtk-category-tab{flex:1;min-width:0;border:1px solid #aab8c5;border-radius:9px;background:#edf2f7;color:#0b2f50;font-size:.8rem;font-weight:800;padding:8px 4px;white-space:nowrap}.kmtk-category-tab.done{background:#168151;color:white;border-color:#168151}.kmtk-category-tab.active{background:#075a9c!important;color:white!important;border-color:#075a9c;box-shadow:inset 0 0 0 1px white}.kmtk-result-strip .btn{margin-top:8px}.kmtk-batch-nav{grid-template-columns:1fr 1fr!important}.kmtk-batch-nav.three{grid-template-columns:repeat(3,minmax(0,1fr))!important}.kmtk-result-tabs{margin:8px 0}.kmtk-multi-setup{padding-bottom:100px}.kmtk-multi-setup .start-dock{z-index:5}
+.kmtk-youth-choice{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.kmtk-youth-choice label{min-width:0;gap:7px;padding:10px 8px;overflow-wrap:anywhere}.kmtk-youth-choice label span{min-width:0}.kmtk-youth-choice label b{font-size:.9rem}.kmtk-multi-modal{max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain}.kmtk-category-tab{white-space:normal;overflow-wrap:anywhere;line-height:1.15;min-height:34px}.kmtk-category-strip.kmtk-many-categories{display:block;padding:5px 6px}.kmtk-many-categories>span{display:block;margin:0 0 4px}.kmtk-many-categories>div,.kmtk-result-tabs.kmtk-many-result-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.kmtk-many-categories .kmtk-category-tab{font-size:.76rem;padding:6px 3px}.kmtk-many-result-tabs .kmtk-category-tab{padding:8px 5px}@media(max-width:350px){.kmtk-youth-choice label{font-size:.83rem;padding:8px 6px}.kmtk-youth-choice label b{font-size:.83rem}}
+
 `;document.head.appendChild(style);
 })();
