@@ -297,7 +297,10 @@
   window.kmtkHistoryCard=function(h,index){
     const g=historyGroup(h),dt=shortDateTime(h.completedAt||h.date),checked=g.every(x=>historySelected.has(x.index));
     const names=g.map(x=>categoryLabel(x.record.kmtkGroup.category)).join(' / '),archerCount=g.reduce((n,x)=>n+x.record.archers.length,0);
-    return '<section class="card history-item history-wide-title kmtk-history-item '+(checked?'selected':'')+'"><label class="history-select"><input type="checkbox" '+(checked?'checked':'')+' onchange="kmtkSelectHistory('+index+',this.checked)"></label><div class="history-open" role="button" tabindex="0" onclick="detailedResult('+index+',\'history\')" onkeydown="if(event.key===\'Enter\')detailedResult('+index+',\'history\')"><div class="history-date"><b>'+esc(dt.date)+'</b><span>'+esc(dt.day+' • '+dt.time)+'</span></div><div class="history-format"><b>'+esc(labels[h.kmtkGroup.kind]||'KMTK')+'</b><span>'+esc(names)+'</span></div><div class="history-result"><b>'+g.length+' '+t(g.length===1?'category':'categories','kategori')+' • '+archerCount+' '+t(archerCount===1?'archer':'archers','pemanah')+'</b></div></div></section>';
+    // The first category is the stable note owner, even when another category is filtered in.
+    const owner=g[0]||{record:h,index};
+    const {action,row}=historyNoteMarkup(owner.record.note,'editHistoryNote('+owner.index+')','deleteHistoryNote('+owner.index+')');
+    return '<section class="card history-item history-wide-title kmtk-history-item '+(checked?'selected':'')+'"><label class="history-select"><input type="checkbox" '+(checked?'checked':'')+' onchange="kmtkSelectHistory('+index+',this.checked)"></label><div class="history-open" role="button" tabindex="0" onclick="detailedResult('+index+',\'history\')" onkeydown="if(event.key===\'Enter\')detailedResult('+index+',\'history\')"><div class="history-date"><b>'+esc(dt.date)+'</b><span>'+esc(dt.day+' • '+dt.time)+'</span></div><div class="history-format"><b>'+esc(labels[h.kmtkGroup.kind]||'KMTK')+'</b><span>'+esc(names)+'</span></div><div class="history-result"><b>'+g.length+' '+t(g.length===1?'category':'categories','kategori')+' • '+archerCount+' '+t(archerCount===1?'archer':'archers','pemanah')+'</b></div>'+action+row+'</div></section>';
   };
   window.kmtkSelectHistory=function(index,checked){
     const h=S.history[index];if(!member(h))return;

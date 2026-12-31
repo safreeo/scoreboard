@@ -58,7 +58,7 @@ function readArchives(){const raw=localStorage.getItem(ARCHIVE_KEY);return raw?n
 function normalizeArchives(data){
  if(!Array.isArray(data))throw Error('Invalid elimination history');
  const ids=new Set();
- return data.map(r=>{if(!r||typeof r.id!=='string'||!r.id||ids.has(r.id)||typeof r.title!=='string'||!Number.isFinite(Date.parse(r.date)))throw Error('Invalid elimination history record');ids.add(r.id);return {id:r.id,title:r.title.slice(0,120),date:r.date,state:normalizeSnapshot(r.state)};});
+ return data.map(r=>{if(!r||typeof r.id!=='string'||!r.id||ids.has(r.id)||typeof r.title!=='string'||!Number.isFinite(Date.parse(r.date)))throw Error('Invalid elimination history record');ids.add(r.id);return {id:r.id,title:r.title.slice(0,120),date:r.date,note:typeof r.note==='string'?r.note:'',state:normalizeSnapshot(r.state)};});
 }
 function writeArchives(data){localStorage.setItem(ARCHIVE_KEY,JSON.stringify(data));}
 window.elGetHistoryBackup=()=>copy(readArchives());
@@ -88,12 +88,37 @@ window.elSaveHistory=()=>{
 function saveArchive(title){
  const records=readArchives(),id=archiveId&&records.some(r=>r.id===archiveId)?archiveId:(typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2));
  const state=copy(snapshot());state.archiveId=id;state.archiveTitle=title;
- writeArchives([{id,title,date:new Date().toISOString(),state},...records.filter(r=>r.id!==id)]);
+ writeArchives([{id,title,date:new Date().toISOString(),note:records.find(r=>r.id===id)?.note||'',state},...records.filter(r=>r.id!==id)]);
  archiveId=id;archiveTitle=title;saveState();
 }
+function archiveNoteHTML(r,i){
+ const {action,row}=historyNoteMarkup(r.note,'elEditArchiveNote('+i+')','elDeleteArchiveNote('+i+')');
+ return '<div style="margin:8px 0 12px">'+action+row+'</div>';
+}
+window.elEditArchiveNote=i=>{
+ let original;try{original=readArchives()[i];}catch(e){return;}
+ if(!original||document.getElementById('historyNoteDialog'))return;
+ const overlay=document.createElement('div');overlay.id='historyNoteDialog';overlay.className='modal-overlay';
+ overlay.innerHTML='<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="el-note-heading"><h3 id="el-note-heading">'+t('PRACTICE NOTE','NOTA LATIHAN')+'</h3><textarea id="historyNoteText" rows="5" aria-label="'+t('Practice note','Nota latihan')+'" placeholder="'+t('Add note for this session...','Tambah nota untuk sesi ini...')+'">'+esc(original.note||'')+'</textarea><div role="status" id="el-note-error" style="color:#b91c1c"></div><div class="modal-actions"><button type="button" class="btn green" data-el-save-note>'+t('SAVE NOTE','SIMPAN NOTA')+'</button><button type="button" class="btn soft" data-el-cancel-note>'+t('CANCEL','BATAL')+'</button></div></div>';
+ overlay.querySelector('[data-el-cancel-note]').addEventListener('click',()=>overlay.remove());
+ overlay.querySelector('[data-el-save-note]').addEventListener('click',()=>{
+  try{const records=readArchives(),record=records.find(x=>x.id===original.id);if(!record)throw Error('Missing record');
+   record.note=overlay.querySelector('#historyNoteText').value.trim();writeArchives(records);overlay.remove();window.elHistoryPage();}
+  catch(e){overlay.querySelector('#el-note-error').textContent=t('Unable to save note. Check device storage.','Gagal menyimpan nota. Semak storan peranti.');}
+ });
+ document.body.appendChild(overlay);
+};
+window.elDeleteArchiveNote=i=>{
+ let original;try{original=readArchives()[i];}catch(e){return;}
+ if(!original?.note)return;
+ elConfirm(t('DELETE NOTE?','PADAM NOTA?'),t('Delete this note? The saved bracket will not be changed.','Padam nota ini? Carta yang disimpan tidak akan berubah.'),t('DELETE','PADAM'),()=>{
+  try{const records=readArchives(),record=records.find(x=>x.id===original.id);if(!record)return;record.note='';writeArchives(records);window.elHistoryPage();}
+  catch(e){alert(t('Unable to delete note.','Gagal memadam nota.'));}
+ },null,true);
+};
 window.elHistoryPage=()=>{
  let records=[],error='';try{records=readArchives();}catch(e){error=t('Unable to read saved history.','Gagal membaca sejarah yang disimpan.');}
- const cards=records.map((r,i)=>'<section class="card"><div class="el-history-title-row"><h3>'+esc(r.title)+'</h3><button type="button" class="history-note-icon" title="'+t('Edit title','Sunting tajuk')+'" aria-label="'+t('Edit title','Sunting tajuk')+'" onclick="elEditArchiveTitle('+i+')">✏️</button><button type="button" class="history-note-icon history-note-delete" title="'+t('Delete record','Padam rekod')+'" aria-label="'+t('Delete record','Padam rekod')+'" onclick="elDeleteArchiveAt('+i+')">🗑️</button></div><p class="el-note">'+esc(archiveDate(r))+' • '+r.state.categories.length+' '+t(r.state.categories.length===1?'Category':'Categories','Kategori')+'</p><p class="el-note">'+r.state.categories.map((c,j)=>esc(archiveLabel(c,j))+' ('+c.count+')').join(' • ')+'</p><button class="btn el-entry" style="width:100%" onclick="elOpenArchive('+i+')">'+t('VIEW BRACKET','LIHAT CARTA')+'</button></section>').join('');
+ const cards=records.map((r,i)=>'<section class="card"><div class="el-history-title-row"><h3>'+esc(r.title)+'</h3><button type="button" class="history-note-icon" title="'+t('Edit title','Sunting tajuk')+'" aria-label="'+t('Edit title','Sunting tajuk')+'" onclick="elEditArchiveTitle('+i+')">✏️</button><button type="button" class="history-note-icon history-note-delete" title="'+t('Delete record','Padam rekod')+'" aria-label="'+t('Delete record','Padam rekod')+'" onclick="elDeleteArchiveAt('+i+')">🗑️</button></div><p class="el-note">'+esc(archiveDate(r))+' • '+r.state.categories.length+' '+t(r.state.categories.length===1?'Category':'Categories','Kategori')+'</p><p class="el-note">'+r.state.categories.map((c,j)=>esc(archiveLabel(c,j))+' ('+c.count+')').join(' • ')+'</p>'+archiveNoteHTML(r,i)+'<button class="btn el-entry" style="width:100%" onclick="elOpenArchive('+i+')">'+t('VIEW BRACKET','LIHAT CARTA')+'</button></section>').join('');
  page(head(t('ELIMINATION ROUND HISTORY','SEJARAH PUSINGAN PENYINGKIRAN')).replace('page-head-blue','page-head-green')+'<section class="card"><button class="btn soft" style="width:100%" onclick="eliminationGuide()">'+t('OPEN CURRENT ELIMINATION ROUND','BUKA PUSINGAN PENYINGKIRAN SEMASA')+'</button></section>'+(error?'<section class="card">'+esc(error)+'</section>':cards||'<section class="card"><p>'+t('No saved elimination rounds yet. Use SAVE TO HISTORY in Full Bracket.','Belum ada rekod. Gunakan SIMPAN KE SEJARAH dalam Carta Penuh.')+'</p></section>'),'el-history');
 };
 window.elEditArchiveTitle=i=>{

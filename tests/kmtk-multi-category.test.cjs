@@ -102,6 +102,28 @@ function finishCategory(v){
  assert.match(historyCSS,/"date date"\s*"result result"\s*"format actions"/);
  assert.match(historyCSS,/\.history-item\.history-wide-title \.history-result\s*\{[^}]*text-align:\s*left !important/);
  console.log('PASS history single/plural categories and archers, bilingual labels, full-width title/date rows');
+ // Existing grouped history always has the same note controls as ordinary practice.
+ assert(groupCard.includes('ADD NOTE')&&groupCard.includes('editHistoryNote(0)'));
+ assert(run('kmtkHistoryCard(S.history[1],1)').includes('editHistoryNote(0)'));
+ run('editHistoryNote(0)');
+ assert(elements.get('historyNoteDialog').innerHTML.includes('PRACTICE NOTE'));
+ elements.set('historyNoteText',{value:'  Group practice <great>  '});run('saveHistoryNote(0)');
+ assert.equal(run('S.history[0].note'),'Group practice <great>');
+ assert.equal(JSON.parse(memory.get('as_history'))[0].note,'Group practice <great>');
+ assert(run('kmtkHistoryCard(S.history[1],1)').includes('Group practice &lt;great&gt;'));
+ assert(run('kmtkHistoryCard(S.history[1],1)').includes('deleteHistoryNote(0)'));
+ assert(!run('kmtkHistoryCard(S.history[1],1)').includes('ADD NOTE'));
+ assert(!run('S.history[1].note'));
+ run('editHistoryNote(0)');assert(elements.get('historyNoteDialog').innerHTML.includes('Group practice &lt;great&gt;'));
+ elements.set('historyNoteText',{value:'Updated note'});run('saveHistoryNote(0)');
+ assert.equal(run('S.history[0].note'),'Updated note');
+ run('deleteHistoryNote(0)');assert.equal(run('S.history[0].note'),'');
+ assert(run('kmtkHistoryCard(S.history[1],1)').includes('ADD NOTE'));
+ run("localStorage.setItem('scoreboard_language_v11','bm')");
+ assert(run('kmtkHistoryCard(S.history[1],1)').includes('TAMBAH NOTA'));
+ run("localStorage.removeItem('scoreboard_language_v11')");
+ console.log('PASS grouped history add/edit/delete note, stable owner across category filters, persistence and BM');
+
 
  run("kmtkSelectHistory(0,true)");assert.equal(run('historySelected.size'),2);assert.equal(run('kmtkHistorySelectionCount()'),1);
  run("kmtkSelectHistory(0,false)");assert.equal(run('historySelected.size'),0);

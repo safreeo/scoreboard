@@ -5,7 +5,7 @@
    ========================================================= */
 
 const A = document.getElementById("app");
-const SCOREBOARD_BUILD_INFO = Object.freeze({version:"1.1.115",date:"1 January 2027"});
+const SCOREBOARD_BUILD_INFO = Object.freeze({version:"1.1.116",date:"1 January 2027"});
 
 const LS = (key, fallback) => {
   try {
@@ -4503,7 +4503,7 @@ function updateEditedEnd() {
     synced.completedAt = S.history[savedIndex].completedAt || new Date().toISOString();
     synced.setup = { ...S.setup };
     synced.title = S.history[savedIndex].title || synced.title || "Archery Detailed Results";
-    synced.note = S.history[savedIndex].note || synced.note || "";
+    synced.note = S.history[savedIndex].note ?? synced.note ?? "";
     S.history[savedIndex] = synced;
     save();
   }
@@ -6363,7 +6363,7 @@ function historyListHTML() {
 
         // Long multi-team titles need their own full-width row, not the date's column.
         const wideTitle = h.setup?.fixedArcher?.version === 1 && Number(h.setup.fixedArcher.teamCount) > 1;
-        const noteAction = !h.note ? `<div class="history-note-actions"><button class="history-note-inline" onclick="event.stopPropagation(); editHistoryNote(${index})">📝 ADD NOTE</button></div>` : "";
+        const {action: noteAction, row: noteRow} = historyNoteMarkup(h.note, `editHistoryNote(${index})`, `deleteHistoryNote(${index})`);
 
         return `
           <section class="card history-item ${wideTitle ? "history-wide-title " : ""}${historySelected.has(index) ? "selected" : ""}">
@@ -6422,12 +6422,7 @@ function historyListHTML() {
 
               ${wideTitle ? noteAction : ""}
 
-              ${h.note ? `
-                <div class="history-note-row">
-                  <span class="history-note-text">${esc(h.note)}</span>
-                  <button class="history-note-icon" title="Edit note" aria-label="Edit note" onclick="event.stopPropagation(); editHistoryNote(${index})">✏️</button>
-                  <button class="history-note-icon history-note-delete" title="Delete note" aria-label="Delete note" onclick="event.stopPropagation(); deleteHistoryNote(${index})">🗑️</button>
-                </div>` : ``}
+              ${noteRow}
 
             </div>
 
@@ -6639,6 +6634,22 @@ function historyMetrics(
    HISTORY NOTE / DELETE
    ========================================================= */
 
+// Shared controls for practice records, grouped KMTK sessions and ER archives.
+function historyNoteMarkup(note, editHandler, deleteHandler) {
+  const bm = String(window.getScoreboardLanguage?.() || localStorage.getItem("scoreboard_language_v11") || "eng").toLowerCase() === "bm";
+  const editLabel = bm ? "Sunting nota" : "Edit note";
+  const deleteLabel = bm ? "Padam nota" : "Delete note";
+  const edit = esc(editHandler), remove = esc(deleteHandler);
+  if (!note) return {
+    action: `<div class="history-note-actions"><button type="button" class="history-note-inline" onclick="event.stopPropagation(); ${edit}" onkeydown="event.stopPropagation()">📝 ${bm ? "TAMBAH NOTA" : "ADD NOTE"}</button></div>`,
+    row: ""
+  };
+  return {
+    action: "",
+    row: `<div class="history-note-row"><span class="history-note-text">${esc(note)}</span><button type="button" class="history-note-icon" title="${editLabel}" aria-label="${editLabel}" onclick="event.stopPropagation(); ${edit}" onkeydown="event.stopPropagation()">✏️</button><button type="button" class="history-note-icon history-note-delete" title="${deleteLabel}" aria-label="${deleteLabel}" onclick="event.stopPropagation(); ${remove}" onkeydown="event.stopPropagation()">🗑️</button></div>`
+  };
+}
+
 function editHistoryNote(index) {
 
   const h =
@@ -6747,6 +6758,7 @@ function saveHistoryNote(
 
   h.note =
     text;
+  if (S.session?.id === h.id) S.session.note = text;
 
 
   save();
@@ -6766,6 +6778,7 @@ function deleteHistoryNote(index) {
   if (!h || !h.note) return;
   if (!confirm("Delete this note?")) return;
   h.note = "";
+  if (S.session?.id === h.id) S.session.note = "";
   save();
   historyPage();
 }
@@ -11020,7 +11033,7 @@ function userManualHTML() {
       <details class="manual-accordion"><summary>1. Installing the Application</summary><div class="manual-accordion-body"><h4>Installation</h4><ul><li><b>Android (Chrome):</b> Open the browser menu and select Add to Home screen / Install App (or Install and create shortcut).</li><li><b>iPhone (Safari):</b> Tap Share, then Add to Home Screen.</li></ul><h4>Automatic App Updates</h4><p>Scoreboard updates automatically when a new version is available and the device is connected to the internet. Reinstallation is not required.</p><p>If the new version is not shown, close and reopen the app or refresh the browser. Check App Version and Last Updated in Application Info.</p><p class="manual-tip"><b>Important:</b> Do not clear app or browser data to update. Back up your data regularly.</p></div></details>
       <details class="manual-accordion"><summary>2. Start Practice</summary><div class="manual-accordion-body"><h4>Practice Mode</h4><p>Select Personal or Team, then select the archer(s).</p><h4>Practice Format</h4><ul><li><b>Static:</b> Default format. Select Single Distance for one shooting distance or Multiple Distances for several distances.</li><li><b>3D / 2D:</b> Set Check Points (CP), Arrows/CP, Rounds and Min/Max distance instead of Ends and Target Face.</li></ul><h4>Multiple Distances</h4><ul><li><b>1 Distance per Round:</b> One configured distance and number of Ends for each Round.</li><li><b>Multiple Distances per Round:</b> Several distances and Ends within each Round. Choose Ascending or Descending for each Round.</li></ul><h4>Before Scoring</h4><p>Set the applicable distances, Ends, Target Face, Arrows/End, Time/End and Rounds. Choose a scoring matrix and enable Timer, Lane or Group if required.</p></div></details>
       <details class="manual-accordion"><summary>3. Scoring</summary><div class="manual-accordion-body"><h4>Record Scores</h4><ol><li>Tap score values in Arrow order.</li><li>Tap <b>Submit End</b> once all arrows have been entered.</li></ol><h4>Late-Joining Archers</h4><p>A late-joining archer starts from their own End 1 and can complete the remaining Ends independently.</p><h4>Distance Navigation</h4><ul><li>For 1 Distance per Round, use Round navigation to change distance.</li><li>For Multiple Distances per Round, use Distance and Round navigation to follow the configured sequence.</li></ul></div></details>
-      <details class="manual-accordion"><summary>4. Practice History</summary><div class="manual-accordion-body"><p>Practice History stores completed sessions for later review.</p><h4>Review and Manage Records</h4><ul><li>Filter records by archer, period and distance.</li><li>Open a session to view Detailed Results.</li><li>Add or edit notes, or delete selected records when required.</li></ul></div></details>
+      <details class="manual-accordion"><summary>4. Practice History</summary><div class="manual-accordion-body"><p>Practice History stores completed sessions for later review.</p><h4>Review and Manage Records</h4><ul><li>Filter records by archer, period and distance.</li><li>Open a session to view Detailed Results.</li><li>Use ADD NOTE to record a note on any practice history card, including a grouped KMTK session (one note for the entire group) or a saved Elimination Round. Use the edit and delete note icons to manage the note. Delete selected records only when required.</li></ul></div></details>
       <details class="manual-accordion"><summary>5. Archer Profile</summary><div class="manual-accordion-body"><p>Archer Profile provides longer-term performance information.</p><h4>Performance Analysis</h4><ul><li><b>Score Trend:</b> Review progress over time.</li><li><b>Personal Best Scores:</b> Review best scores by distance.</li><li><b>Accuracy &amp; Point Breakdown:</b> Review the distribution of points for the selected scoring matrix.</li></ul><p>Point Breakdown follows the selected matrix and reports its two highest scoring values, for example X &amp; 10 for 10-1, X, or 5 &amp; 4 for 5-1.</p></div></details>
       <details class="manual-accordion"><summary>6. Settings & Archery Timer</summary><div class="manual-accordion-body"><h4>Application Settings</h4><p>Settings provides application preferences, data backup/export and Archery Timer controls.</p><h4>Archery Timer</h4><ul><li>Preparation</li><li>Shooting</li><li>Warning</li><li>Stop</li></ul><p>The timer supports whistle signals for these phases. Saved timer settings remain available for later sessions.</p></div></details>
       <details class="manual-accordion"><summary>7. Detailed Results</summary><div class="manual-accordion-body"><h4>Session Information</h4><p>Review session details and score tables by Round or Distance.</p><h4>Performance Summary</h4><ul><li>Total score and the two highest scoring values for the active matrix.</li><li>Avg/Arrow and Score %.</li><li>Session-specific Accuracy &amp; Point Breakdown.</li></ul><h4>Share or Print</h4><p>Share results through WhatsApp or print/save as PDF. An edited result title is used for sharing and the Practice History note.</p></div></details>
@@ -11043,7 +11056,7 @@ function userManualHTML() {
       <details class="manual-accordion"><summary>1. Memasang Aplikasi</summary><div class="manual-accordion-body"><h4>Pemasangan</h4><ul><li><b>Android (Chrome):</b> Buka menu pelayar dan pilih Add to Home screen / Install App (atau Install and create shortcut).</li><li><b>iPhone (Safari):</b> Tekan Share, kemudian Add to Home Screen.</li></ul><h4>Kemas Kini Automatik</h4><p>Scoreboard dikemas kini secara automatik apabila versi baharu tersedia dan peranti mempunyai sambungan internet. Pemasangan semula tidak diperlukan.</p><p>Jika versi baharu belum dipaparkan, tutup dan buka semula aplikasi atau muat semula halaman pelayar. Semak versi dan tarikh kemas kini dalam Info Aplikasi.</p><p class="manual-tip"><b>Penting:</b> Jangan padam data aplikasi atau pelayar untuk mendapatkan kemas kini. Sandarkan data secara berkala.</p></div></details>
       <details class="manual-accordion"><summary>2. Memulakan Latihan</summary><div class="manual-accordion-body"><h4>Mod Latihan</h4><p>Pilih Peribadi atau Pasukan, kemudian pilih pemanah.</p><h4>Format Latihan</h4><ul><li><b>Static:</b> Tetapan asal. Pilih Single Distance untuk satu jarak atau Multiple Distances untuk beberapa jarak.</li><li><b>3D / 2D:</b> Tetapkan Check Points (CP), Arrows/CP, Pusingan serta jarak Min/Max menggantikan End dan Target Face.</li></ul><h4>Multiple Distances</h4><ul><li><b>1 Distance per Round:</b> Satu jarak dan bilangan End bagi setiap pusingan.</li><li><b>Multiple Distances per Round:</b> Beberapa jarak dan End dalam setiap pusingan. Pilih Ascending atau Descending bagi setiap pusingan.</li></ul><h4>Sebelum Pemarkahan</h4><p>Tetapkan jarak, End, Target Face, Arrows/End, Time/End dan Pusingan yang berkaitan. Pilih matriks pemarkahan serta aktifkan Timer, Lane atau Group jika perlu.</p></div></details>
       <details class="manual-accordion"><summary>3. Pemarkahan</summary><div class="manual-accordion-body"><h4>Merekod Markah</h4><ol><li>Tekan nilai markah mengikut turutan anak panah.</li><li>Tekan Submit End selepas semua markah anak panah diisi.</li></ol><h4>Pemanah yang Menyertai Lewat</h4><p>Pemanah bermula dari End 1 sendiri dan boleh menghabiskan baki End secara berasingan.</p><h4>Navigasi Jarak</h4><ul><li>Bagi 1 Distance per Round, gunakan navigasi Round untuk menukar jarak.</li><li>Bagi Multiple Distances per Round, gunakan navigasi Distance dan Round mengikut susunan yang ditetapkan.</li></ul></div></details>
-      <details class="manual-accordion"><summary>4. Sejarah Latihan</summary><div class="manual-accordion-body"><p>Sejarah Latihan menyimpan sesi yang telah selesai untuk semakan kemudian.</p><h4>Semak dan Urus Rekod</h4><ul><li>Tapis rekod mengikut pemanah, tempoh dan jarak.</li><li>Buka sesi untuk melihat Keputusan Terperinci.</li><li>Tambah atau sunting nota, atau padam rekod yang dipilih apabila diperlukan.</li></ul></div></details>
+      <details class="manual-accordion"><summary>4. Sejarah Latihan</summary><div class="manual-accordion-body"><p>Sejarah Latihan menyimpan sesi yang telah selesai untuk semakan kemudian.</p><h4>Semak dan Urus Rekod</h4><ul><li>Tapis rekod mengikut pemanah, tempoh dan jarak.</li><li>Buka sesi untuk melihat Keputusan Terperinci.</li><li>Gunakan TAMBAH NOTA pada semua kad sejarah, termasuk sesi KMTK berkumpulan (satu nota bagi seluruh kumpulan) atau Pusingan Penyingkiran yang disimpan. Gunakan ikon sunting dan padam nota untuk mengurus nota. Padam rekod yang dipilih hanya apabila diperlukan.</li></ul></div></details>
       <details class="manual-accordion"><summary>5. Profil Pemanah</summary><div class="manual-accordion-body"><p>Profil Pemanah memaparkan maklumat prestasi jangka panjang.</p><h4>Analisis Prestasi</h4><ul><li><b>Score Trend:</b> Semak perkembangan prestasi.</li><li><b>Personal Best Scores:</b> Semak markah terbaik mengikut jarak.</li><li><b>Accuracy &amp; Point Breakdown:</b> Semak taburan markah bagi matriks yang dipilih.</li></ul><p>Point Breakdown mengikut matriks yang digunakan dan memaparkan dua nilai markah tertinggi, contohnya X &amp; 10 bagi 10-1, X atau 5 &amp; 4 bagi 5-1.</p></div></details>
       <details class="manual-accordion"><summary>6. Tetapan & Pemasa Memanah</summary><div class="manual-accordion-body"><h4>Tetapan Aplikasi</h4><p>Tetapan menyediakan pilihan aplikasi, sandaran/eksport data dan kawalan Archery Timer.</p><h4>Fasa Pemasa Memanah</h4><ul><li>Preparation – Persediaan</li><li>Shooting – Panahan</li><li>Warning – Amaran</li><li>Stop – Berhenti</li></ul><p>Pemasa menyokong isyarat wisel bagi fasa ini. Tetapan pemasa yang disimpan boleh digunakan semula pada sesi berikutnya.</p></div></details>
       <details class="manual-accordion"><summary>7. Keputusan Terperinci</summary><div class="manual-accordion-body"><h4>Maklumat Sesi</h4><p>Semak maklumat latihan serta jadual markah mengikut Pusingan atau Jarak.</p><h4>Ringkasan Prestasi</h4><ul><li>Jumlah markah dan dua nilai markah tertinggi bagi matriks aktif.</li><li>Purata setiap anak panah (Avg/Arrow) dan peratus markah (Score %).</li><li>Accuracy &amp; Point Breakdown khusus untuk sesi tersebut.</li></ul><h4>Kongsi atau Cetak</h4><p>Kongsi keputusan melalui WhatsApp atau cetak/simpan sebagai PDF. Tajuk keputusan yang disunting digunakan untuk perkongsian dan nota dalam Sejarah Latihan.</p></div></details>

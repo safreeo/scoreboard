@@ -369,7 +369,7 @@
       const index=S.history.findIndex(h=>h.id===S.session.id);
       if(index>=0){
         const previous=S.history[index],synced=JSON.parse(JSON.stringify(S.session));
-        delete synced.savedToHistory;synced.setup={...S.setup};synced.completedAt=previous.completedAt||new Date().toISOString();synced.title=previous.title||synced.title;synced.note=previous.note||synced.note||'';
+        delete synced.savedToHistory;synced.setup={...S.setup};synced.completedAt=previous.completedAt||new Date().toISOString();synced.title=previous.title||synced.title;synced.note=previous.note??synced.note??'';
         S.history[index]=synced;save();
       }
     }

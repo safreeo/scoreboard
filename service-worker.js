@@ -1,4 +1,4 @@
-const CACHE_NAME = "scoreboard-v1.1.115-r240";
+const CACHE_NAME = "scoreboard-v1.1.116-r241";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -46,11 +46,11 @@ const APP_SHELL = [
   "./r157-update.js",
   "./elimination-guide.js",
   "./fixed-archer-team.js",
-  "./fixed-archer-team.js?v=13",
+  "./fixed-archer-team.js?v=14",
   "./kmtk-presets.js",
   "./kmtk-presets.js?v=5",
   "./kmtk-multi-category.js",
-  "./kmtk-multi-category.js?v=5",
+  "./kmtk-multi-category.js?v=6",
   "./manifest.webmanifest",
   "./assets/scoreboard-logo.png",
   "./assets/icon-192.png",
@@ -59,7 +59,7 @@ const APP_SHELL = [
   "./assets/referee-whistle.mp3",
   "./manifest.webmanifest?v=1214",
   "./style.css?v=1248",
-  "./app.js?v=1265",
+  "./app.js?v=1266",
   "./r75-update.js?v=1166",
   "./r76-update.js?v=1166",
   "./r78-update.js?v=1167",
@@ -98,7 +98,7 @@ const APP_SHELL = [
   "./r153-update.js?v=1167",
   "./r155-update.js?v=1193",
   "./r157-update.js?v=1166",
-  "./elimination-guide.js?v=1245"
+  "./elimination-guide.js?v=1246"
 ];
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL.map(url => new Request(url,{cache:"reload"})))).then(() => self.skipWaiting()));
