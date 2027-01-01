@@ -242,14 +242,14 @@ function finishCategory(v){
  const popup=()=>elements.get('kmtkScoringArcherDialog').innerHTML;
  assert(popup().includes('Men · 50m/40m/30m')&&popup().includes('Women · 50m/40m/30m')&&popup().includes('Mixed · 50m/40m/30m'));
  run('kmtkScoringArcherCategory(2)');
- run('editMode=true;editDirty=true');await run('kmtkChooseScoringArcher(2,1)');assert.equal(run('S.session.kmtkGroup.category'),'Lelaki');assert(elements.has('kmtkScoringArcherDialog'));run('editMode=false;editDirty=false');
- assert(popup().includes('Ali')&&popup().includes('Aina')&&popup().includes('ADD ARCHER')&&!popup().includes('Siti'));
- await run('kmtkChooseScoringArcher(2,1)');assert.equal(run('activeArcher().name'),'Aina');assert.equal(run('S.session.kmtkGroup.category'),'Campuran');
- submit(4);run('kmtkScoringArcherPicker();kmtkScoringArcherCategory(0)');
- await run('kmtkChooseScoringArcher(0,0)');assert.equal(run('getEnd(activeArcher(),1,1)[0]'),'5');
- run('kmtkScoringArcherPicker();kmtkScoringArcherCategory(1);kmtkAddScoringArcherForm(1)');
+ assert(popup().includes('<h3>ADD ARCHER</h3>')&&!popup().includes('value="Ali"')&&!popup().includes('value="Aina"')&&!popup().includes('SELECT ARCHER</h3>'));
+ assert(popup().includes('kmtkExistingArcher')&&popup().includes('kmtkNewArchers'));
+ run("closeModal('kmtkScoringArcherDialog')");await switchCat(2);run('selectArcher(1)');assert.equal(run('activeArcher().name'),'Aina');
+ submit(4);await switchCat(0);assert.equal(run('getEnd(activeArcher(),1,1)[0]'),'5');
+ run('kmtkScoringArcherPicker();kmtkScoringArcherCategory(1)');
  assert(popup().includes('Women')&&popup().includes('New archers start from Round 1, End 1.'));
  elements.set('kmtkExistingArcher',{value:''});elements.set('kmtkNewArchers',{value:'Siti, Late Archer, late archer'});
+ run('editMode=true;editDirty=true');await run('kmtkAddScoringArchers(1)');assert.equal(run('S.session.kmtkGroup.category'),'Lelaki');assert(elements.has('kmtkScoringArcherDialog'));run('editMode=false;editDirty=false');
  await run('kmtkAddScoringArchers(1)');
  assert.equal(run('S.session.kmtkGroup.category'),'Wanita');assert.equal(run('activeArcher().name'),'Late Archer');assert.equal(run('S.session.archers.length'),2);
  assert.equal(run('S.setup.mode'),'team');assert.equal(run('currentRoundNo()'),1);assert.equal(run('currentEndNo()'),1);
@@ -278,13 +278,15 @@ function finishCategory(v){
      await switchCat(i);assert.equal(run('S.session.kmtkGroup.category'),cats[i]);
      assert.equal(run('currentPracticeDistance()'),kind==='adultTeam'?30:[30,25,20][i]);
      run('kmtkScoringArcherPicker()');
-     assert(!popup().includes('Men ·')&&!popup().includes('Boys ·')&&!popup().includes('Girls ·'));
-     run('kmtkScoringArcherCategory('+i+')');
-     assert(popup().includes('Mixed A'));
-     if(kind.endsWith('Team')){assert(!popup().includes('ADD ARCHER'));assert(popup().includes('Mixed Team'));assert(sandbox.rendered.includes('kmtk-batch-nav three'));}
-     await run('kmtkChooseScoringArcher('+i+',1)');assert.equal(run('activeArcher().name'),'Mixed B');
-     // A trio still obeys its configured shooting sequence.
-     if(kind.endsWith("Team")){await run("kmtkChooseScoringArcher("+i+",0)");assert.equal(run("activeArcher().name"),"Mixed A");}
+     if(kind.endsWith('Team')){
+       assert(!elements.has('kmtkScoringArcherDialog'));assert(sandbox.rendered.includes('kmtk-batch-nav two'));
+       run('fixedSelectArcher(1)');assert.equal(run('activeArcher().name'),'Mixed B');run('fixedSelectArcher(0)');
+     }else{
+       assert(!popup().includes('Men ·')&&!popup().includes('Boys ·')&&!popup().includes('Girls ·'));
+       run('kmtkScoringArcherCategory('+i+')');
+       assert(popup().includes('<h3>ADD ARCHER</h3>')&&!popup().includes('value="Mixed A"')&&!popup().includes('value="Mixed B"'));
+       run("closeModal('kmtkScoringArcherDialog');selectArcher(1)");assert.equal(run('activeArcher().name'),'Mixed B');
+     }
      finishCategory(5);
    }
    await run('finishSession()');
@@ -292,5 +294,26 @@ function finishCategory(v){
  }
  console.log('PASS mixed youth individual and adult/youth trio, correct distances, category-only picker and preserved trio roster');
 
+ // One selected individual category bypasses the category screen.
+ await choose('adultIndividual',['Campuran']);await setRoster(0,['Solo Archer']);run('kmtkStartBatch();kmtkScoringArcherPicker()');
+ assert(popup().includes('<h3>ADD ARCHER</h3>')&&!popup().includes('SELECT CATEGORY')&&!popup().includes('value="Solo Archer"'));
+ run("closeModal('kmtkScoringArcherDialog')");
+ console.log('PASS single selected category opens Add Archer directly');
+
+ // Actual R106 timer, with simulated elapsed seconds and audio callbacks.
+ run("S.timer.prep=2;S.timer.shoot=6;S.timer.warn=3;window.signals=[];whistle=(n)=>signals.push('whistle:'+n);playTimerWarning=()=>signals.push('warning');prepareTimerWhistleAudio=()=>{};timerPage()");
+ const clickTimer=id=>timerRoot.querySelector('[data-r106-'+id+']').onclick({preventDefault(){},stopPropagation(){}});
+ clickTimer('start');assert.deepEqual(json('signals'),['whistle:2']);
+ tick();tick();assert.deepEqual(json('signals'),['whistle:2','whistle:1']);
+ tick();tick();assert.equal(timerRoot.querySelector('[data-clock]').textContent,'00:04');
+ tick();assert.equal(timerRoot.querySelector('[data-stage]').textContent,'WARNING');assert.deepEqual(json('signals'),['whistle:2','whistle:1','warning']);
+ clickTimer('pause');tick();assert.equal(timerRoot.querySelector('[data-clock]').textContent,'00:03');clickTimer('pause');
+ tick();tick();tick();assert.deepEqual(json('signals'),['whistle:2','whistle:1','warning','whistle:2']);assert.equal(tick,null);
+ clickTimer('reset');clickTimer('start');for(let i=0;i<8;i++)tick?.();assert.equal(run("signals.filter(x=>x==='warning').length"),2);
+ // Warning at or above the shooting duration is capped to leave a distinct start signal.
+ clickTimer('reset');run('S.timer.warn=60;signals=[]');clickTimer('start');tick();tick();tick();assert.equal(run("signals.filter(x=>x==='warning').length"),1);clickTimer('reset');
+ assert(fs.readFileSync('service-worker.js','utf8').includes('assets/timer-warning-double-beep.mp3?v=1'));
+ assert(fs.statSync('assets/timer-warning-double-beep.mp3').size>1000);
+ console.log('PASS warning once at threshold, pause/resume, reset, start/stop whistles, short warning and cached audio asset');
  console.log('PASS all four multi-category KMTK formats');
 })().catch(err=>{console.error(err);process.exitCode=1});
