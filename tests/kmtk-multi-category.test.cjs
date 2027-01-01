@@ -19,7 +19,8 @@ const json=expr=>JSON.parse(run('JSON.stringify('+expr+')'));
 async function choose(kind,cats){
  run("S.session=null;clearUnfinished();S.setup=JSON.parse(JSON.stringify(DEFAULT_SETUP));startPracticeSetup();S.setup.mode='team';S.active=['Ali','Ahmad'];chooseKmtkPreset("+JSON.stringify(kind)+")");
  assert(elements.get('kmtkCategoryDialog').innerHTML.includes('checkbox'));
- if(kind.startsWith('youth')){const html=elements.get('kmtkCategoryDialog').innerHTML;assert.equal((html.match(/type="checkbox"/g)||[]).length,6);assert(html.includes('U17 Boys')&&html.includes('U17 Girls')&&html.includes('U15 Boys')&&html.includes('U15 Girls')&&html.includes('U12 Boys')&&html.includes('U12 Girls'));for(const key of ['B17 Lelaki','B17 Perempuan','B15 Lelaki','B15 Perempuan','B12 Lelaki','B12 Perempuan'])assert(html.includes(key));}
+ if(kind.startsWith('adult')){const html=elements.get('kmtkCategoryDialog').innerHTML;assert.equal((html.match(/type="checkbox"/g)||[]).length,3);assert(html.includes('<b>Mixed</b>')&&html.includes('Campuran'));}
+ if(kind.startsWith('youth')){const html=elements.get('kmtkCategoryDialog').innerHTML;assert.equal((html.match(/type="checkbox"/g)||[]).length,9);assert(html.includes('U17 Mixed')&&html.includes('U15 Mixed')&&html.includes('U12 Mixed'));assert(html.includes('U17 Boys')&&html.includes('U17 Girls')&&html.includes('U15 Boys')&&html.includes('U15 Girls')&&html.includes('U12 Boys')&&html.includes('U12 Girls'));for(const key of ['B17 Lelaki','B17 Perempuan','B15 Lelaki','B15 Perempuan','B12 Lelaki','B12 Perempuan'])assert(html.includes(key));}
  for(const c of cats)run('kmtkToggleCategory('+JSON.stringify(c)+',true)');
  await run('kmtkConfirmCategories()');assert(sandbox.rendered.includes('CHANGE CATEGORIES'));
  assert.equal((sandbox.rendered.match(/class="section kmtk-section-highlight"/g)||[]).length,cats.length);
@@ -231,5 +232,65 @@ function finishCategory(v){
    assert(decodeURIComponent(shareURL).includes('Team score: '+expected[0]+'/'+expected[0]+' pts'));
    console.log('PASS '+kind+' separate team rosters, category distances, timer, rankings, reports and totals');
  }
+
+ // Mixed means one combined ranking, not an alias for separately selected Men/Women.
+ await choose('adultIndividual',['Lelaki','Wanita','Campuran']);
+ await setRoster(0,['Ahmad']);await setRoster(1,['Siti']);await setRoster(2,['Ali','Aina']);
+ run('kmtkStartBatch()');
+ assert(sandbox.rendered.includes('kmtk-batch-nav four')&&sandbox.rendered.includes('kmtkScoringArcherPicker()'));
+ run("enterScore('5');kmtkScoringArcherPicker()");
+ const popup=()=>elements.get('kmtkScoringArcherDialog').innerHTML;
+ assert(popup().includes('Men · 50m/40m/30m')&&popup().includes('Women · 50m/40m/30m')&&popup().includes('Mixed · 50m/40m/30m'));
+ run('kmtkScoringArcherCategory(2)');
+ run('editMode=true;editDirty=true');await run('kmtkChooseScoringArcher(2,1)');assert.equal(run('S.session.kmtkGroup.category'),'Lelaki');assert(elements.has('kmtkScoringArcherDialog'));run('editMode=false;editDirty=false');
+ assert(popup().includes('Ali')&&popup().includes('Aina')&&popup().includes('ADD ARCHER')&&!popup().includes('Siti'));
+ await run('kmtkChooseScoringArcher(2,1)');assert.equal(run('activeArcher().name'),'Aina');assert.equal(run('S.session.kmtkGroup.category'),'Campuran');
+ submit(4);run('kmtkScoringArcherPicker();kmtkScoringArcherCategory(0)');
+ await run('kmtkChooseScoringArcher(0,0)');assert.equal(run('getEnd(activeArcher(),1,1)[0]'),'5');
+ run('kmtkScoringArcherPicker();kmtkScoringArcherCategory(1);kmtkAddScoringArcherForm(1)');
+ assert(popup().includes('Women')&&popup().includes('New archers start from Round 1, End 1.'));
+ elements.set('kmtkExistingArcher',{value:''});elements.set('kmtkNewArchers',{value:'Siti, Late Archer, late archer'});
+ await run('kmtkAddScoringArchers(1)');
+ assert.equal(run('S.session.kmtkGroup.category'),'Wanita');assert.equal(run('activeArcher().name'),'Late Archer');assert.equal(run('S.session.archers.length'),2);
+ assert.equal(run('S.setup.mode'),'team');assert.equal(run('currentRoundNo()'),1);assert.equal(run('currentEndNo()'),1);
+ assert.equal(run('getUnfinished().kmtkBatch.sessions[0].archers[0].scores[0][0][0]'),'5');
+ assert.equal(run('getUnfinished().kmtkBatch.sessions[2].archers[1].scores[0][0][0]'),'4');
+ assert.equal(run('getUnfinished().kmtkBatch.sessions[1].archers.length'),2);
+ run("localStorage.setItem('scoreboard_language_v11','bm');kmtkScoringArcherPicker()");
+ assert(popup().includes('PILIH KATEGORI')&&popup().includes('Campuran')&&popup().includes('Wanita')&&popup().includes('TUTUP'));
+ run("localStorage.removeItem('scoreboard_language_v11');closeModal('kmtkScoringArcherDialog');S.session=null;resumeUnfinished()");
+ assert.equal(run('activeArcher().name'),'Late Archer');
+ for(let i=0;i<3;i++){await switchCat(i);finishCategory(5-i);}
+ await run('finishSession()');
+ assert.deepEqual(json('S.history.slice(0,3).map(h=>h.kmtkGroup.category)'),['Lelaki','Wanita','Campuran']);
+ assert.equal(run('historyRanking(S.history[2]).length'),2);
+ run('kmtkPrintCategories(S.history.slice(0,3))');assert(pdf.includes('Mixed · 50m/40m/30m'));
+ await run('kmtkShareCategories(S.history.slice(0,3))');assert(decodeURIComponent(shareURL).includes('Mixed · 50m/40m/30m'));
+ console.log('PASS Mixed adult individual combined ranking, footer category/archer navigation, late entry, draft preservation, resume, bilingual labels and exports');
+
+ // Same-age mixed youth offerings retain the existing distance and score formats.
+ for(const kind of ['youthIndividual','adultTeam','youthTeam']){
+   const cats=kind==='adultTeam'?['Campuran']:['B17 Campuran','B15 Campuran','B12 Campuran'];
+   await choose(kind,cats);
+   for(let i=0;i<cats.length;i++)await setRoster(i,kind.endsWith('Team')?['Mixed A','Mixed B','Mixed C']:['Mixed A','Mixed B'],kind.endsWith('Team')?['Mixed Team']:[]);
+   run('kmtkStartBatch()');
+   for(let i=0;i<cats.length;i++){
+     await switchCat(i);assert.equal(run('S.session.kmtkGroup.category'),cats[i]);
+     assert.equal(run('currentPracticeDistance()'),kind==='adultTeam'?30:[30,25,20][i]);
+     run('kmtkScoringArcherPicker()');
+     assert(!popup().includes('Men ·')&&!popup().includes('Boys ·')&&!popup().includes('Girls ·'));
+     run('kmtkScoringArcherCategory('+i+')');
+     assert(popup().includes('Mixed A'));
+     if(kind.endsWith('Team')){assert(!popup().includes('ADD ARCHER'));assert(popup().includes('Mixed Team'));assert(sandbox.rendered.includes('kmtk-batch-nav three'));}
+     await run('kmtkChooseScoringArcher('+i+',1)');assert.equal(run('activeArcher().name'),'Mixed B');
+     // A trio still obeys its configured shooting sequence.
+     if(kind.endsWith("Team")){await run("kmtkChooseScoringArcher("+i+",0)");assert.equal(run("activeArcher().name"),"Mixed A");}
+     finishCategory(5);
+   }
+   await run('finishSession()');
+   assert.deepEqual(json('S.history.slice(0,'+cats.length+').map(h=>h.kmtkGroup.category)'),cats);
+ }
+ console.log('PASS mixed youth individual and adult/youth trio, correct distances, category-only picker and preserved trio roster');
+
  console.log('PASS all four multi-category KMTK formats');
 })().catch(err=>{console.error(err);process.exitCode=1});

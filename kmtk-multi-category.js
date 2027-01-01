@@ -10,14 +10,15 @@
   // Store a stable age+gender key for each youth category. Age alone still
   // resolves the shooting distance, and existing R236 age-only records remain
   // readable without guessing anyone's gender or rewriting their scores.
-  const youthSex=['Lelaki','Perempuan'];
-  const categories=k=>isYouth(k)?Object.keys(age).flatMap(a=>youthSex.map(sex=>a+' '+sex)):['Lelaki','Wanita'];
-  const ageFor=c=>String(c||'').match(/^(B17|B15|B12)(?: (?:Lelaki|Perempuan))?$/)?.[1]||null;
+  const youthSex=['Lelaki','Perempuan','Campuran'];
+  const categories=k=>isYouth(k)?Object.keys(age).flatMap(a=>youthSex.map(sex=>a+' '+sex)):['Lelaki','Wanita','Campuran'];
+  const ageFor=c=>String(c||'').match(/^(B17|B15|B12)(?: (?:Lelaki|Perempuan|Campuran))?$/)?.[1]||null;
   const categoryLabel=c=>{
     if(c==='Lelaki')return t('Men','Lelaki');
     if(c==='Wanita')return t('Women','Wanita');
+    if(c==='Campuran')return t('Mixed','Campuran');
     const a=ageFor(c);
-    if(a)return window.kmtkAgeCode(a)+(c===a?'':' '+(c.endsWith('Lelaki')?t('Boys','Lelaki'):t('Girls','Perempuan')));
+    if(a)return window.kmtkAgeCode(a)+(c===a?'':' '+(c.endsWith('Campuran')?t('Mixed','Campuran'):c.endsWith('Lelaki')?t('Boys','Lelaki'):t('Girls','Perempuan')));
     return c;
   };
   window.kmtkCategoryLabel=categoryLabel;
@@ -57,7 +58,7 @@
     syncSetup();
     choice={kind,selected:new Set(draft?.kind===kind?draft.rosters.map(r=>r.category):[]),fromDraft:!!draft};
     const overlay=document.createElement('div');overlay.id='kmtkCategoryDialog';overlay.className='modal-overlay';
-    overlay.innerHTML='<div class="modal-card kmtk-multi-modal"><h3>'+esc(labels[kind])+'</h3><p>'+t('Select one or more categories','Pilih satu atau lebih kategori')+'</p><div class="kmtk-choice-list'+(isYouth(kind)?' kmtk-youth-choice':'')+'">'+categories(kind).map(c=>'<label><input type="checkbox" '+(choice.selected.has(c)?'checked':'')+' onchange="kmtkToggleCategory(\''+c+'\',this.checked)"><span><b>'+esc(categoryLabel(c))+'</b><small>'+categoryDistance(kind,c)+'</small></span></label>').join('')+'</div><div class="modal-actions"><button class="btn primary" onclick="kmtkConfirmCategories()">'+t('CONTINUE','TERUSKAN')+'</button><button class="btn soft" onclick="closeModal(\'kmtkCategoryDialog\')">'+t('CANCEL','BATAL')+'</button></div></div>';
+    overlay.innerHTML='<div class="modal-card kmtk-multi-modal"><h3>'+esc(labels[kind])+'</h3><p>'+t('Select one or more categories','Pilih satu atau lebih kategori')+'</p><div class="kmtk-choice-list'+(isYouth(kind)?' kmtk-youth-choice':'')+'">'+categories(kind).map(c=>'<label'+(c.endsWith('Campuran')?' class="kmtk-mixed-choice"':'')+'><input type="checkbox" '+(choice.selected.has(c)?'checked':'')+' onchange="kmtkToggleCategory(\''+c+'\',this.checked)"><span><b>'+esc(categoryLabel(c))+'</b><small>'+categoryDistance(kind,c)+'</small></span></label>').join('')+'</div><div class="modal-actions"><button class="btn primary" onclick="kmtkConfirmCategories()">'+t('CONTINUE','TERUSKAN')+'</button><button class="btn soft" onclick="closeModal(\'kmtkCategoryDialog\')">'+t('CANCEL','BATAL')+'</button></div></div>';
     document.body.appendChild(overlay);
   };
   window.kmtkToggleCategory=(c,on)=>{if(choice&&categories(choice.kind).includes(c)){if(on)choice.selected.add(c);else choice.selected.delete(c);}};
@@ -186,13 +187,17 @@
     batch={version:1,id,kind,active:0,sessions:records,saved:false};
     draft=null;choice=null;select(0);persistBatch();captureBatchLocation(batch);scoring();
   };
-  window.kmtkSwitchCategory=async function(i,view='scoring'){
-    i=Number(i);if(!activeBatch()||!batch.sessions[i])return;
+  async function switchCategory(i){
+    i=Number(i);if(!activeBatch()||!batch.sessions[i])return false;
     if(i!==batch.active){
-      if(editMode&&editDirty)return alertUser(t('Update the score being edited before switching category.','Kemas kini markah yang sedang diedit sebelum menukar kategori.'));
-      if(window.scoreboardCategoryTimerActive?.()&&!await confirmUser(t('Stop the running timer and switch category?','Hentikan pemasa yang sedang berjalan dan tukar kategori?')))return;
+      if(editMode&&editDirty){alertUser(t('Update the score being edited before switching category.','Kemas kini markah yang sedang diedit sebelum menukar kategori.'));return false;}
+      if(window.scoreboardCategoryTimerActive?.()&&!await confirmUser(t('Stop the running timer and switch category?','Hentikan pemasa yang sedang berjalan dan tukar kategori?')))return false;
       window.scoreboardStopCategoryTimer?.();syncCurrent();select(i);persistBatch();
     }
+    return true;
+  }
+  window.kmtkSwitchCategory=async function(i,view='scoring'){
+    if(!await switchCategory(i))return;
     if(view==='summary')baseSummary();else scoring();
   };
   const baseSave=saveUnfinished;
@@ -279,13 +284,61 @@
   const baseDiscard=confirmDiscardAndExit;confirmDiscardAndExit=function(){if(!activeBatch())return baseDiscard.apply(this,arguments);clearUnfinished();leave();};
   const oldExitSaved=window.exitSavedSession;window.exitSavedSession=function(){if(activeBatch()){window.scoreboardStopCategoryTimer?.();batch=null;}return oldExitSaved?.apply(this,arguments);};
 
-  // Keep official format and category rosters fixed after starting. All regular
-  // practice sessions retain the original flexible settings and late-joiner flow.
+  // Category-aware footer: switch to an existing archer or add late entries
+  // to an individual category. Trio rosters stay intact (three archers/team).
   const baseNav=bottomNavHTML;
   bottomNavHTML=function(){
     if(!activeBatch())return baseNav.apply(this,arguments);
-    const round=S.setup.fixedArcher?'':'<button onclick="kmtkRoundPicker()"><span class="nav-icon nav-emoji">🔄</span><small>'+t('Round','Round')+'</small></button>';
-    return '<nav class="score-bottom-nav compact-bottom-nav kmtk-batch-nav '+(round?'three':'')+'"><button onclick="showExitDialog()"><span class="nav-icon nav-back">‹</span><small>'+t('Back','Kembali')+'</small></button>'+round+'<button onclick="summary()"><span class="nav-icon nav-emoji">📊</span><small>'+t('Live Summary','Ringkasan Langsung')+'</small></button></nav>';
+    const round=S.setup.fixedArcher?'':'<button onclick="kmtkRoundPicker()"><span class="nav-icon nav-emoji">🔄</span><small>'+t('Rounds','Round')+'</small></button>';
+    const archer='<button onclick="kmtkScoringArcherPicker()"><span class="nav-icon nav-archer">♙</span><small>'+t('Archer','Pemanah')+'</small></button>';
+    return '<nav class="score-bottom-nav compact-bottom-nav kmtk-batch-nav '+(round?'four':'three')+'"><button onclick="showExitDialog()"><span class="nav-icon nav-back">‹</span><small>'+t('Back','Kembali')+'</small></button>'+archer+round+'<button onclick="summary()"><span class="nav-icon nav-emoji">📊</span><small>'+t('Live Summary','Ringkasan Langsung')+'</small></button></nav>';
+  };
+  function archerPickerCard(content){
+    if(!activeBatch())return;
+    let o=document.getElementById('kmtkScoringArcherDialog');
+    if(!o){o=document.createElement('div');o.id='kmtkScoringArcherDialog';o.className='modal-overlay';document.body.appendChild(o);}
+    o.innerHTML='<div class="modal-card kmtk-multi-modal">'+content+'</div>';
+  }
+  const pickerClose=()=>'<button class="btn soft full" onclick="closeModal(\'kmtkScoringArcherDialog\')">'+t('CLOSE','TUTUP')+'</button>';
+  const pickerBack=()=>'<button class="btn soft full" onclick="kmtkScoringArcherPicker()">‹ '+t('CATEGORIES','KATEGORI')+'</button>';
+  window.kmtkScoringArcherPicker=function(){
+    if(!activeBatch())return;
+    archerPickerCard('<h3>'+t('SELECT CATEGORY','PILIH KATEGORI')+'</h3><div class="kmtk-choice-list">'+batch.sessions.map((h,i)=>'<button class="btn '+(i===batch.active?'primary':'soft')+'" onclick="kmtkScoringArcherCategory('+i+')">'+esc(categoryLabel(h.kmtkGroup.category))+' · '+categoryDistance(batch.kind,h.kmtkGroup.category)+'</button>').join('')+'</div>'+pickerClose());
+  };
+  window.kmtkScoringArcherCategory=function(i){
+    const h=activeBatch()&&batch.sessions[i];if(!h)return;
+    const f=h.setup.fixedArcher;
+    const options=h.archers.map((a,j)=>'<button class="btn '+(i===batch.active&&j===h.idx?'primary':'soft')+'" onclick="kmtkChooseScoringArcher('+i+','+j+')">'+esc(a.name)+(f?' · '+esc(f.teamNames?.[Math.floor(j/3)]||f.teamName||t('Team','Pasukan'))+' · '+a.fixedDistance+'m':'')+'</button>').join('');
+    const add=!f&&!batch.saved&&h.archers.length<maxCount?'<button class="btn green full" onclick="kmtkAddScoringArcherForm('+i+')">+ '+t('ADD ARCHER','TAMBAH PEMANAH')+'</button>':'';
+    archerPickerCard('<h3>'+t('SELECT ARCHER','PILIH PEMANAH')+'</h3><p>'+esc(labelFor(batch.kind,h.kmtkGroup.category))+'</p><div class="kmtk-choice-list">'+options+'</div><div class="modal-actions">'+add+pickerBack()+pickerClose()+'</div>');
+  };
+  function canChangeArcher(){
+    if(!activeBatch())return false;
+    if(editMode&&editDirty){alertUser(t('Update the edited score before switching archer.','Kemas kini markah yang diedit sebelum menukar pemanah.'));return false;}
+    return true;
+  }
+  window.kmtkChooseScoringArcher=async function(i,j){
+    if(!canChangeArcher()||!batch.sessions[i]?.archers[j]||!await switchCategory(i))return;
+    closeModal('kmtkScoringArcherDialog');
+    if(S.setup.fixedArcher)fixedSelectArcher(j);else selectArcher(j);
+  };
+  window.kmtkAddScoringArcherForm=function(i){
+    const h=activeBatch()&&batch.sessions[i];if(!h||h.setup.fixedArcher||batch.saved||h.archers.length>=maxCount)return;
+    const available=pool().filter(n=>!h.archers.some(a=>a.name.toLowerCase()===n.toLowerCase()));
+    archerPickerCard('<h3>'+t('ADD ARCHER','TAMBAH PEMANAH')+'</h3><p>'+esc(labelFor(batch.kind,h.kmtkGroup.category))+'</p><p>'+t('New archers start from Round 1, End 1.','Pemanah baharu bermula pada Round 1, End 1.')+'</p><label class="modal-field-label" for="kmtkExistingArcher">'+t('Select Registered Archer','Pilih Pemanah Berdaftar')+'</label><select id="kmtkExistingArcher"><option value="">'+t('-- Select Archer --','-- Pilih Pemanah --')+'</option>'+available.map(n=>'<option value="'+esc(n)+'">'+esc(n)+'</option>').join('')+'</select><label class="modal-field-label" for="kmtkNewArchers">'+t('Or Add New Archer(s)','Atau Tambah Pemanah Baharu')+'</label><textarea id="kmtkNewArchers" rows="3" placeholder="Ali, Abu, Ahmad"></textarea><small>'+t('Separate names with commas.','Pisahkan nama dengan koma.')+'</small><div class="modal-actions"><button class="btn green" onclick="kmtkAddScoringArchers('+i+')">'+t('ADD ARCHER','TAMBAH PEMANAH')+'</button><button class="btn soft" onclick="kmtkScoringArcherCategory('+i+')">‹ '+t('BACK','KEMBALI')+'</button>'+pickerClose()+'</div>');
+  };
+  window.kmtkAddScoringArchers=async function(i){
+    const h=activeBatch()&&batch.sessions[i];if(!h||h.setup.fixedArcher||batch.saved||!canChangeArcher())return;
+    const names=[document.getElementById('kmtkExistingArcher')?.value||'',...(document.getElementById('kmtkNewArchers')?.value||'').split(',')].map(n=>canonical(n.trim())).filter(Boolean);
+    const unique=names.filter((n,j)=>names.findIndex(x=>x.toLowerCase()===n.toLowerCase())===j&&!h.archers.some(a=>a.name.toLowerCase()===n.toLowerCase()));
+    if(!unique.length)return alertUser(t('Select or enter at least one new archer.','Pilih atau masukkan sekurang-kurangnya seorang pemanah baharu.'));
+    if(h.archers.length+unique.length>maxCount)return alertUser(t('Maximum 20 archers per category.','Maksimum 20 pemanah bagi setiap kategori.'));
+    if(!await switchCategory(i))return;
+    if(S.session!==h||batch.saved||h.archers.length+unique.length>maxCount||unique.some(n=>h.archers.some(a=>a.name.toLowerCase()===n.toLowerCase())))return;
+    const joinedAtRound=currentRoundNo(),joinedAtEnd=currentEndNo(),first=S.session.archers.length;
+    unique.forEach(name=>{registerArcher(name);S.session.archers.push({name,r:1,e:1,joinedAtRound,joinedAtEnd,scores:makeScoreArray(),locked:makeLockArray()});});
+    S.setup.mode='team';S.active=S.session.archers.map(a=>a.name);S.session.roundReady=false;
+    closeModal('kmtkScoringArcherDialog');selectArcher(first);
   };
   window.kmtkRoundPicker=function(){
     if(!activeBatch()||S.setup.fixedArcher||document.getElementById('manageRoundsDialog'))return;
@@ -360,8 +413,8 @@
 
   if(currentView==='home'&&getUnfinished()?.kmtkBatch&&document.querySelector('.home .home-menu'))home();
   const style=document.createElement('style');style.textContent=`
-.kmtk-multi-modal .modal-actions{display:grid;grid-template-columns:1fr;gap:8px}.kmtk-choice-list{display:grid;gap:8px;margin:12px 0}.kmtk-choice-list label{display:flex;align-items:center;gap:12px;border:1px solid var(--line,#cbd5e1);padding:12px;border-radius:10px;text-align:left;cursor:pointer}.kmtk-choice-list input,.kmtk-timer-toggle input{width:20px;height:20px;flex:0 0 20px;accent-color:#075a9c}.kmtk-choice-list label:has(input:checked){border-color:#075a9c;background:#e9f2fb;color:#0b2f50}.kmtk-choice-list small{display:block;margin-top:3px;font-size:.8rem}.kmtk-batch-selected{display:flex!important;flex-direction:column;align-items:flex-start;gap:4px;white-space:normal!important;background:#075a9c!important;color:white!important;text-align:left;margin:8px 0!important}.kmtk-batch-selected b,.kmtk-batch-selected small{color:white!important}.kmtk-multi-setup .setup-header h1{font-size:clamp(17px,4.5vw,24px)}.kmtk-roster-format{font-weight:700;color:var(--text,#102f50);margin:3px 0 12px;font-size:.9rem}.kmtk-count{display:grid;grid-template-columns:52px 1fr 52px;align-items:center;text-align:center;border:1px solid #cbd5e1;border-radius:10px;overflow:hidden;margin:0 0 12px}.kmtk-count button{background:#e7eef6;color:#0b2f5b;border:0;min-height:46px;font-size:1.5rem;font-weight:800}.kmtk-count button:disabled{opacity:.45}.kmtk-roster-label{display:block;font-weight:750;margin:10px 0 5px}.kmtk-name-entry{position:relative;display:flex;align-items:center}.kmtk-name-entry input,.kmtk-team-name{width:100%;min-width:0;min-height:46px;border:1px solid var(--line,#cbd5e1)!important;border-radius:11px!important;padding:9px 10px;font-size:16px}.kmtk-name-entry input{padding-right:46px!important}.kmtk-name-entry button{position:absolute;right:1px;top:1px;bottom:1px;width:43px;border:0;border-radius:0 10px 10px 0;background:#e7eef6;color:#0b2f50;font-size:1.4rem;font-weight:850}.kmtk-team-roster{border:1px solid var(--line,#cbd5e1);border-radius:12px;padding:12px;margin:12px 0}.kmtk-team-roster h3{margin:0 0 8px;font-size:1rem}.kmtk-timer-toggle{display:flex;align-items:center;gap:8px;margin:4px 0 8px}.kmtk-category-strip{display:flex;align-items:center;gap:8px;padding:6px;background:var(--card,#fff);flex:0 0 auto;border-bottom:1px solid var(--line,#cbd5e1)}.kmtk-category-strip>span{font-size:.75rem;font-weight:800}.kmtk-category-strip>div,.kmtk-result-tabs{display:flex;flex:1;gap:5px;min-width:0}.kmtk-category-tab{flex:1;min-width:0;border:1px solid #aab8c5;border-radius:9px;background:#edf2f7;color:#0b2f50;font-size:.8rem;font-weight:800;padding:8px 4px;white-space:nowrap}.kmtk-category-tab.done{background:#168151;color:white;border-color:#168151}.kmtk-category-tab.active{background:#075a9c!important;color:white!important;border-color:#075a9c;box-shadow:inset 0 0 0 1px white}.kmtk-result-strip .btn{margin-top:8px}.kmtk-batch-nav{grid-template-columns:1fr 1fr!important}.kmtk-batch-nav.three{grid-template-columns:repeat(3,minmax(0,1fr))!important}.kmtk-result-tabs{margin:8px 0}.kmtk-multi-setup{padding-bottom:100px}.kmtk-multi-setup .start-dock{z-index:5}
-.setup-page .kmtk-section-highlight{display:block;background:#075a9c;color:#fff!important;border-radius:10px;padding:10px 12px;margin:0 0 12px!important;line-height:1.25;overflow-wrap:anywhere}.kmtk-name-entry button{display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer;touch-action:manipulation}.kmtk-name-entry button span{font-size:11px;font-weight:900;line-height:1;pointer-events:none}.kmtk-category-summary-button{margin-top:12px!important}.kmtk-youth-choice{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.kmtk-youth-choice label{min-width:0;gap:7px;padding:10px 8px;overflow-wrap:anywhere}.kmtk-youth-choice label span{min-width:0}.kmtk-youth-choice label b{font-size:.9rem}.kmtk-multi-modal{max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain}.kmtk-category-tab{white-space:normal;overflow-wrap:anywhere;line-height:1.15;min-height:34px}.kmtk-category-strip.kmtk-many-categories{display:block;padding:5px 6px}.kmtk-many-categories>span{display:block;margin:0 0 4px}.kmtk-many-categories>div,.kmtk-result-tabs.kmtk-many-result-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.kmtk-many-categories .kmtk-category-tab{font-size:.76rem;padding:6px 3px}.kmtk-many-result-tabs .kmtk-category-tab{padding:8px 5px}@media(max-width:350px){.kmtk-youth-choice label{font-size:.83rem;padding:8px 6px}.kmtk-youth-choice label b{font-size:.83rem}}
+.kmtk-multi-modal .modal-actions{display:grid;grid-template-columns:1fr;gap:8px}.kmtk-choice-list{display:grid;gap:8px;margin:12px 0}.kmtk-choice-list label{display:flex;align-items:center;gap:12px;border:1px solid var(--line,#cbd5e1);padding:12px;border-radius:10px;text-align:left;cursor:pointer}.kmtk-choice-list input,.kmtk-timer-toggle input{width:20px;height:20px;flex:0 0 20px;accent-color:#075a9c}.kmtk-choice-list label:has(input:checked){border-color:#075a9c;background:#e9f2fb;color:#0b2f50}.kmtk-choice-list small{display:block;margin-top:3px;font-size:.8rem}.kmtk-batch-selected{display:flex!important;flex-direction:column;align-items:flex-start;gap:4px;white-space:normal!important;background:#075a9c!important;color:white!important;text-align:left;margin:8px 0!important}.kmtk-batch-selected b,.kmtk-batch-selected small{color:white!important}.kmtk-multi-setup .setup-header h1{font-size:clamp(17px,4.5vw,24px)}.kmtk-roster-format{font-weight:700;color:var(--text,#102f50);margin:3px 0 12px;font-size:.9rem}.kmtk-count{display:grid;grid-template-columns:52px 1fr 52px;align-items:center;text-align:center;border:1px solid #cbd5e1;border-radius:10px;overflow:hidden;margin:0 0 12px}.kmtk-count button{background:#e7eef6;color:#0b2f5b;border:0;min-height:46px;font-size:1.5rem;font-weight:800}.kmtk-count button:disabled{opacity:.45}.kmtk-roster-label{display:block;font-weight:750;margin:10px 0 5px}.kmtk-name-entry{position:relative;display:flex;align-items:center}.kmtk-name-entry input,.kmtk-team-name{width:100%;min-width:0;min-height:46px;border:1px solid var(--line,#cbd5e1)!important;border-radius:11px!important;padding:9px 10px;font-size:16px}.kmtk-name-entry input{padding-right:46px!important}.kmtk-name-entry button{position:absolute;right:1px;top:1px;bottom:1px;width:43px;border:0;border-radius:0 10px 10px 0;background:#e7eef6;color:#0b2f50;font-size:1.4rem;font-weight:850}.kmtk-team-roster{border:1px solid var(--line,#cbd5e1);border-radius:12px;padding:12px;margin:12px 0}.kmtk-team-roster h3{margin:0 0 8px;font-size:1rem}.kmtk-timer-toggle{display:flex;align-items:center;gap:8px;margin:4px 0 8px}.kmtk-category-strip{display:flex;align-items:center;gap:8px;padding:6px;background:var(--card,#fff);flex:0 0 auto;border-bottom:1px solid var(--line,#cbd5e1)}.kmtk-category-strip>span{font-size:.75rem;font-weight:800}.kmtk-category-strip>div,.kmtk-result-tabs{display:flex;flex:1;gap:5px;min-width:0}.kmtk-category-tab{flex:1;min-width:0;border:1px solid #aab8c5;border-radius:9px;background:#edf2f7;color:#0b2f50;font-size:.8rem;font-weight:800;padding:8px 4px;white-space:nowrap}.kmtk-category-tab.done{background:#168151;color:white;border-color:#168151}.kmtk-category-tab.active{background:#075a9c!important;color:white!important;border-color:#075a9c;box-shadow:inset 0 0 0 1px white}.kmtk-result-strip .btn{margin-top:8px}.kmtk-batch-nav.three{grid-template-columns:repeat(3,minmax(0,1fr))!important}.kmtk-batch-nav.four{grid-template-columns:repeat(4,minmax(0,1fr))!important}.kmtk-batch-nav small{white-space:normal!important;text-align:center}.kmtk-result-tabs{margin:8px 0}.kmtk-multi-setup{padding-bottom:100px}.kmtk-multi-setup .start-dock{z-index:5}
+.setup-page .kmtk-section-highlight{display:block;background:#075a9c;color:#fff!important;border-radius:10px;padding:10px 12px;margin:0 0 12px!important;line-height:1.25;overflow-wrap:anywhere}.kmtk-name-entry button{display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer;touch-action:manipulation}.kmtk-name-entry button span{font-size:11px;font-weight:900;line-height:1;pointer-events:none}.kmtk-category-summary-button{margin-top:12px!important}.kmtk-youth-choice{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.kmtk-youth-choice .kmtk-mixed-choice{grid-column:1/-1}.kmtk-youth-choice label{min-width:0;gap:7px;padding:10px 8px;overflow-wrap:anywhere}.kmtk-youth-choice label span{min-width:0}.kmtk-youth-choice label b{font-size:.9rem}.kmtk-multi-modal{max-height:calc(100dvh - 32px);overflow-y:auto;overscroll-behavior:contain}.kmtk-category-tab{white-space:normal;overflow-wrap:anywhere;line-height:1.15;min-height:34px}.kmtk-category-strip.kmtk-many-categories{display:block;padding:5px 6px}.kmtk-many-categories>span{display:block;margin:0 0 4px}.kmtk-many-categories>div,.kmtk-result-tabs.kmtk-many-result-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.kmtk-many-categories .kmtk-category-tab{font-size:.76rem;padding:6px 3px}.kmtk-many-result-tabs .kmtk-category-tab{padding:8px 5px}@media(max-width:350px){.kmtk-youth-choice label{font-size:.83rem;padding:8px 6px}.kmtk-youth-choice label b{font-size:.83rem}}
 
 `;document.head.appendChild(style);
 })();
