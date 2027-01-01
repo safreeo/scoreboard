@@ -90,13 +90,13 @@
   // KMTK 6.2.2: total, more 5s, more 4s. A remaining tie is unresolved;
   // the local practice preset is not a formal shoot-off or competition ranking system.
   const count=(a,v)=>(a?.scores||[]).flat(2).filter(x=>String(x)===v).length;
-  window.kmtkCompare=(a,b)=>b.metrics.total-a.metrics.total||count(b.archer,'5')-count(a.archer,'5')||count(b.archer,'4')-count(a.archer,'4');
+  window.kmtkCompare=(a,b)=>Number(!!a.archer.retired)-Number(!!b.archer.retired)||b.metrics.total-a.metrics.total||count(b.archer,'5')-count(a.archer,'5')||count(b.archer,'4')-count(a.archer,'4');
   const cr=currentRanking;currentRanking=function(){const result=cr.apply(this,arguments);return S.session?.setup?.kmtkPreset?result.sort(kmtkCompare):result;};
   const hr=historyRanking;historyRanking=function(h){const result=hr.apply(this,arguments);return h?.setup?.kmtkPreset?result.sort(kmtkCompare):result;};
   // First unfinished team End is the timer key, not the active archer.
   window.kmtkSharedTimerKey=function(s){
     if(!s?.setup?.fixedArcher?.sharedTimer||!s.archers?.length||s.archers.length!==3*(Number(s.setup.fixedArcher.teamCount)||1))return null;
-    for(let r=0;r<s.setup.rounds;r++)for(let e=0;e<s.setup.ends;e++)if(s.archers.some(a=>!a.locked?.[r]?.[e]))return s.id+':'+r+':'+e;
+    for(let r=0;r<s.setup.rounds;r++)for(let e=0;e<s.setup.ends;e++)if(s.archers.some(a=>!a.retired&&!a.locked?.[r]?.[e]))return s.id+':'+r+':'+e;
     return null;
   };
   const style=document.createElement('style');style.textContent='.kmtk-preset-group{display:grid;gap:8px;margin:14px 0 8px}.kmtk-preset-group .section{margin-bottom:0}.kmtk-preset-group .kmtk-preset{display:flex!important;flex-direction:column;align-items:flex-start;text-align:left;gap:4px;white-space:normal;min-height:58px;height:auto;padding:10px 14px}.kmtk-preset small{font-size:.78rem;line-height:1.35;font-weight:500}.kmtk-preset-group .kmtk-preset.kmtk-selected{border-color:#075a9c!important;background:#075a9c!important;color:#fff!important;box-shadow:inset 0 0 0 1px var(--blue)}.kmtk-preset-group .kmtk-preset.kmtk-selected b,.kmtk-preset-group .kmtk-preset.kmtk-selected small{color:#fff!important}.kmtk-category-buttons{display:grid;gap:8px;margin:12px 0}.kmtk-shared-label{text-align:center;font-weight:700;margin-bottom:10px}';document.head.appendChild(style);

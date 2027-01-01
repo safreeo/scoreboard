@@ -26,15 +26,15 @@
       const tags=[];
       if(o.has('lane')&&lane)tags.push('L'+lane);
       if(o.has('group')&&group)tags.push('G'+group);
-      lines.push(`${i+1}. *${a.name}*: ${m.total}/${max} pts${tags.length?' ('+tags.join(', ')+')':''}`);
+      lines.push(`${archerRankLabel(a,i)}. *${a.name}*: ${m.total}/${max} pts${tags.length?' ('+tags.join(', ')+')':''}`);
       // Show per-distance totals in WhatsApp, matching Detailed Results and PDF.
       if(setup.distanceMode==='multiple' && typeof resultMultiConfig==='function' && typeof resultDistanceTotals==='function'){
         const config=resultMultiConfig(setup);
         const distances=config.roundMode==='one'?config.roundDistances.slice(0,rounds):config.distances;
         const totals=resultDistanceTotals(a,setup);
-        detail.push(distances.map((d,di)=>`${config.roundMode==='one'?'R'+(di+1)+' ':''}${d}m: ${totals[di]||0}`).join(', '));
+        detail.push(distances.map((d,di)=>`${config.roundMode==='one'?'R'+(di+1)+' ':''}${d}m: ${retiredDistanceDisplay(a,setup,di,totals[di]||0)}`).join(', '));
       } else if(rounds>1) {
-        for(let r=1;r<=rounds;r++)detail.push(`R${r}:${r78RoundTotal(a,r,setup)}`);
+        for(let r=1;r<=rounds;r++)detail.push(`R${r}:${retiredRoundDisplay(a,r,r78RoundTotal(a,r,setup))}`);
       }
       if(o.has('highest')){detail.push(`${l1}:${c1}`);detail.push(`${l2}:${c2}`)}
       if(o.has('average'))detail.push(`${bm?'Purata':'Avg'}:${m.avg.toFixed(2)}`);

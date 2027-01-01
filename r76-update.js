@@ -50,7 +50,7 @@ moveAfterSubmit = function() {
   submitted.r = round; submitted.e = cp;
   for (let offset = 1; offset < S.session.archers.length; offset++) {
     const i = (submittedIndex + offset) % S.session.archers.length, candidate = S.session.archers[i];
-    if (!endLocked(candidate, round, cp)) {
+    if (!candidate.retired && !endLocked(candidate, round, cp)) {
       S.session.idx=i; candidate.r=round; candidate.e=cp; S.session.currentRound=round; S.session.currentEnd=cp;
       saveUnfinished(); scoring(); return;
     }
@@ -58,7 +58,7 @@ moveAfterSubmit = function() {
   const total=Math.max(1,Number(S.setup.checkPoints||S.setup.ends)||1);
   for(let next=cp+1;next<=total;next++) for(let i=0;i<S.session.archers.length;i++){
     const candidate=S.session.archers[i];
-    if(!endLocked(candidate,round,next)){
+    if(!candidate.retired&&!endLocked(candidate,round,next)){
       S.session.idx=i; candidate.r=round; candidate.e=next; S.session.currentRound=round; S.session.currentEnd=next;
       saveUnfinished(); scoring(); return;
     }
@@ -90,11 +90,11 @@ summary = function() {
     const [first,second]=r77HighestCounts(a,S.setup.matrix);
     let total=0; a.scores?.flat(2).forEach(v=>{if(v!=='')total+=scoreValue(v)});
     return {a,first,second,total};
-  }).sort((x,y)=>y.total-x.total||y.first-x.first||y.second-x.second);
+  }).sort((x,y)=>Number(!!x.a.retired)-Number(!!y.a.retired)||y.total-x.total||y.first-x.first||y.second-x.second);
   const firstName=ranking[0]?.a?.name||'';
   const groupNo=r77GroupNo(S.session,S.setup,firstName);
   const title=`${S.setup.practiceType.toUpperCase()} GAME${S.setup.group&&groupNo?` - GROUP ${esc(groupNo)}`:''}`;
-  const rows=ranking.map((x,i)=>`<tr><td>${i+1}</td><td class="summary-archer summary-archer-name"><b>${esc(x.a.name)}</b></td><td><b>${x.first}</b></td><td><b>${x.second}</b></td><td><b>${x.total}</b></td></tr>`).join('');
+  const rows=ranking.map((x,i)=>`<tr><td>${archerRankLabel(x.a,i)}</td><td class="summary-archer summary-archer-name"><b>${esc(x.a.name)}</b></td><td><b>${x.first}</b></td><td><b>${x.second}</b></td><td><b>${x.total}</b></td></tr>`).join('');
   page(`${head('LIVE SUMMARY')}<section class="card"><div class="summary-meta"><b>${title}</b><span>${S.setup.arrows}A × ${S.setup.checkPoints||S.setup.ends}CP × ${S.setup.rounds}R</span></div></section><section class="card"><div class="section">CURRENT RANKING</div><div class="responsive-scroll"><table class="summary-table live-summary-table"><thead><tr><th>Rank</th><th class="summary-archer">Archer</th><th>${esc(label1)}</th><th>${esc(label2)}</th><th>Total</th></tr></thead><tbody>${rows}</tbody></table></div></section><button class="btn primary full" onclick="scoring()">BACK TO SCORING</button>`,'summary');
 };
 

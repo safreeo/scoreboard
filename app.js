@@ -5,7 +5,7 @@
    ========================================================= */
 
 const A = document.getElementById("app");
-const SCOREBOARD_BUILD_INFO = Object.freeze({version:"1.1.119",date:"1 January 2027"});
+const SCOREBOARD_BUILD_INFO = Object.freeze({version:"1.1.120",date:"1 January 2027"});
 
 const LS = (key, fallback) => {
   try {
@@ -233,7 +233,7 @@ function saveUnfinished() {
     return;
   }
 
-  if (S.session.savedToHistory || allSessionComplete()) {
+  if (S.session.savedToHistory) {
     clearUnfinished();
     return;
   }
@@ -3604,6 +3604,7 @@ function archerRoundComplete(
   archer,
   round
 ) {
+  if (archer?.retired) return true;
 
   for (
     let e = 1;
@@ -3852,6 +3853,7 @@ function currentRanking() {
     .sort(
       (a, b) =>
 
+        Number(!!a.archer.retired)-Number(!!b.archer.retired) ||
         b.metrics.total -
           a.metrics.total ||
 
@@ -3880,6 +3882,7 @@ function scoring() {
   }
 
   normalizeSession();
+  ensureActiveRosterPosition();
 
   const a = activeArcher();
   if (!a) {
@@ -3916,6 +3919,7 @@ function scoring() {
         <button
           class="score-header-action score-edit-top"
           onclick="beginEditEnd()"
+          ${a.retired?"disabled":""}
         >
           <span class="score-action-icon">✎</span>
           <small>${editMode && editEnd ? "Update" : "Edit"}</small>
@@ -3929,7 +3933,7 @@ function scoring() {
         <button
           class="score-header-action score-undo-top"
           onclick="undoArrow()"
-          ${locked && !editMode ? "disabled" : ""}
+          ${a.retired || locked && !editMode ? "disabled" : ""}
         >
           <span class="score-action-icon">↶</span>
           <small>Undo</small>
@@ -3939,7 +3943,7 @@ function scoring() {
       ${count > 1 ? archerTabs() : ""}
 
       <div class="score-name-row compact-name-row">
-        <div class="score-current-name">${esc(a.name)}</div>
+        <div class="score-current-name">${esc(a.name)}${a.retired?" · RET":""}</div>
 
         <div class="score-name-actions">
           ${
@@ -3961,7 +3965,7 @@ function scoring() {
 
       <div class="score-bottom-area compact-score-bottom">
         ${
-          (editMode && editEnd) || (!editMode && !S.session.roundReady && !sessionComplete)
+          !a.retired && ((editMode && editEnd) || (!editMode && !S.session.roundReady && !sessionComplete))
             ? keypadHTML(a, round, end, locked)
             : ""
         }
@@ -4024,9 +4028,9 @@ function archerTabs() {
           (a, i) => `
             <button
               class="archer-tab ${i === S.session.idx ? "active" : ""}"
-              onclick="selectArcher(${i})"
+              onclick="selectArcher(${i})" ${a.retired?"disabled":""}
             >
-              <span>${esc(a.name)}</span>
+              <span>${esc(a.name)}${a.retired?" · RET":""}</span>
             </button>
           `
         )
@@ -4037,7 +4041,7 @@ function archerTabs() {
 
 
 function selectArcher(i) {
-  if (!S.session?.archers?.[i]) return;
+  if (!S.session?.archers?.[i] || S.session.archers[i].retired) return;
 
   if (editMode && editDirty && !confirm("Discard unsaved edits?")) return;
 
@@ -4111,7 +4115,7 @@ function scoreGrid(a) {
 
 function selectEndRow(endNo) {
   const a = activeArcher();
-  if (!a) return;
+  if (!a || a.retired) return;
 
   const round = currentRoundNo();
   const current = currentEndNo();
@@ -4145,7 +4149,7 @@ function selectEndRow(endNo) {
 
 function selectScoreCell(endNo, arrowIndex) {
   const a = activeArcher();
-  if (!a) return;
+  if (!a || a.retired) return;
 
   const round = currentRoundNo();
   const current = currentEndNo();
@@ -4209,7 +4213,7 @@ function keypadHTML(a, round, end, locked) {
 
 function enterScore(value) {
   const a = activeArcher();
-  if (!a) return;
+  if (!a || a.retired) return;
 
   const round = currentRoundNo();
   const end = currentEndNo();
@@ -4316,7 +4320,7 @@ function scoreActionHTML(
 
 function submitCurrentEnd() {
   const a = activeArcher();
-  if (!a) return;
+  if (!a || a.retired) return;
 
   const round = currentRoundNo();
   const end = currentEndNo();
@@ -4341,7 +4345,7 @@ function submitCurrentEnd() {
 
 
 function nextSequentialEndForArcher(archer, round) {
-  if (!archer) return null;
+  if (!archer || archer.retired) return null;
 
   // An archer may only advance in sequence. This is especially important
   // for late joiners: they start from End 1 while the other archers keep
@@ -4435,7 +4439,7 @@ function moveAfterSubmit() {
 
 function beginEditEnd() {
   const a = activeArcher();
-  if (!a) return;
+  if (!a || a.retired) return;
 
   // If a submitted End has already been selected, the same top button
   // acts as Update. This keeps the button useful without unlocking Ends
@@ -4466,6 +4470,7 @@ function findNextOpenScoringPosition(round) {
   for (let endNo = 1; endNo <= endsForRound(round); endNo++) {
     for (let i = 0; i < S.session.archers.length; i++) {
       const archer = S.session.archers[i];
+      if (archer.retired) continue;
 
       if (!endLocked(archer, round, endNo)) {
         return {
@@ -4482,7 +4487,7 @@ function findNextOpenScoringPosition(round) {
 
 function updateEditedEnd() {
   const a = activeArcher();
-  if (!a) return;
+  if (!a || a.retired) return;
 
   const round = currentRoundNo();
   const end = editEnd;
@@ -4552,7 +4557,7 @@ function finishRound() {
   }
 
   S.session.roundReady = true;
-  S.session.idx = 0;
+  S.session.idx = Math.max(0,S.session.archers.findIndex(a=>!a.retired));
 
   saveUnfinished();
   scoring();
@@ -4569,10 +4574,11 @@ function startNextRound() {
 
   S.session.currentRound = next;
   S.session.currentEnd = 1;
-  S.session.idx = 0;
+  S.session.idx = Math.max(0,S.session.archers.findIndex(a=>!a.retired));
   S.session.roundReady = false;
 
   S.session.archers.forEach(a => {
+    if(a.retired)return;
     a.r = next;
     a.e = 1;
   });
@@ -4592,7 +4598,7 @@ function undoArrow() {
   if (!S.session) return;
 
   const a = activeArcher();
-  if (!a) return;
+  if (!a || a.retired) return;
 
   const round = currentRoundNo();
   const end = currentEndNo();
@@ -4658,7 +4664,7 @@ function bottomNavHTML() {
     <button onclick="manageRounds()"><span class="nav-icon nav-emoji">🔄</span><small>Round</small></button>
     <button onclick="manageEnds()"><span class="nav-icon nav-emoji">🎯</span><small>${S.setup.practiceType !== "target" ? "CP" : "End"}</small></button>
     <button onclick="summary()"><span class="nav-icon nav-emoji">📊</span><small>Summary</small></button>
-    <button onclick="addArcherDuringSession()"><span class="nav-icon nav-archer">♙</span><small>Archer</small></button>
+    <button onclick="manageSessionArchers()" ${S.session?.savedToHistory?"disabled":""}><span class="nav-icon nav-archer">♙</span><small>Archer</small></button>
   </nav>`;
 }
 
@@ -4783,7 +4789,7 @@ function closeExitDialog() {
 function saveAndExit() {
   const completed =
     !!S.session &&
-    (S.session.savedToHistory || allSessionComplete());
+    S.session.savedToHistory;
 
   if (completed) {
     clearUnfinished();
@@ -5600,6 +5606,111 @@ function closeModal(id) {
    ADD ARCHER DURING SESSION
    ========================================================= */
 
+function archerRankLabel(a,index) { return a?.retired ? "RET" : index+1; }
+function retiredRoundDisplay(a,round,value) {
+  return a?.retired && !(a.scores?.[round-1]||[]).flat().some(v=>v!==""&&v!=null) ? "—" : value;
+}
+function retiredDistanceDisplay(a,setup,index,value) {
+  if(!a?.retired)return value;
+  for(let r=1;r<=Number(setup.rounds);r++){
+    for(const b of resultMultiBlocks(setup,r))if(b.originalIndex===index&&(a.scores?.[r-1]||[]).slice(b.start-1,b.end).flat().some(v=>v!==""&&v!=null))return value;
+  }
+  return "—";
+}
+function rosterText(en,ms) { return String(window.getScoreboardLanguage?.()||localStorage.getItem("scoreboard_language_v11")).toLowerCase()==="bm"?ms:en; }
+function rosterHasScore(a) {
+  return (a.scores||[]).flat(2).some(v=>v!==""&&v!=null) || (a.locked||[]).flat().some(Boolean);
+}
+function ensureActiveRosterPosition() {
+  if(!S.session?.archers?.length || !activeArcher()?.retired) return;
+  const first=S.session.archers.findIndex(a=>!a.retired);
+  if(first<0)return;
+  const r=currentRoundNo(), next=findNextOpenScoringPosition(r);
+  S.session.idx=next?.idx??first;
+  S.session.currentEnd=next?.end??endsForRound(r);
+  const a=activeArcher();a.r=r;a.e=S.session.currentEnd;
+}
+function rosterTargets() {
+  const h=S.session;if(!h)return [];
+  const f=S.setup.fixedArcher;
+  if(!f)return h.archers.map((a,i)=>({index:i,name:a.name,archers:[a],retired:!!a.retired}));
+  return Array.from({length:Math.floor(h.archers.length/3)},(_,i)=>{
+    const archers=h.archers.slice(i*3,i*3+3);
+    return {index:i,name:f.teamNames?.[i]||f.teamName||rosterText("Team ","Pasukan ")+(i+1),archers,retired:archers.some(a=>a.retired)};
+  });
+}
+function rosterCanDelete(target,targets) {
+  return targets.length>1 && !target.retired && target.archers.every(a=>!rosterHasScore(a));
+}
+function rosterModal(content) {
+  let o=document.getElementById("sessionRosterDialog");
+  if(!o){o=document.createElement("div");o.id="sessionRosterDialog";o.className="modal-overlay";document.body.appendChild(o);}
+  o.innerHTML='<div class="modal-card" style="max-height:calc(100dvh - 32px);overflow:auto">'+content+'</div>';
+}
+function rosterCloseButton() {return '<button class="btn soft full" onclick="closeModal(\'sessionRosterDialog\')">'+rosterText("CANCEL","BATAL")+'</button>';}
+function manageSessionArchers() {
+  if(!S.session||S.session.savedToHistory)return;
+  const team=!!S.setup.fixedArcher, targets=rosterTargets();
+  const button=(action,label,cls,enabled)=>'<button class="btn '+cls+' full" '+(cls==='warning'?'style="background:#ca7511;color:#fff" ':'')+(enabled?'':'disabled')+' onclick="sessionRosterActionList(\''+action+'\')">'+label+'</button>';
+  const add=team?'':'<button class="btn green full" onclick="openSessionRosterAdd()">'+rosterText("+ ADD ARCHER","+ TAMBAH PEMANAH")+'</button>';
+  rosterModal('<h3>'+rosterText(team?"MANAGE TEAMS":"MANAGE ARCHERS",team?"URUS PASUKAN":"URUS PEMANAH")+'</h3><div class="modal-actions">'+add+
+    button("retire",rosterText(team?"RETIRE TEAM":"RETIRE ARCHER",team?"TARIK DIRI PASUKAN":"TARIK DIRI PEMANAH"),"warning",targets.some(x=>!x.retired))+
+    button("reinstate",rosterText(team?"REINSTATE TEAM":"REINSTATE ARCHER",team?"AKTIFKAN SEMULA PASUKAN":"AKTIFKAN SEMULA PEMANAH"),"green",targets.some(x=>x.retired))+
+    button("delete",rosterText(team?"DELETE TEAM":"DELETE ARCHER",team?"PADAM PASUKAN":"PADAM PEMANAH"),"danger",targets.some(x=>rosterCanDelete(x,targets)))+rosterCloseButton()+'</div>');
+}
+function openSessionRosterAdd() {
+  if(!S.session||S.session.savedToHistory||S.setup.fixedArcher)return;
+  closeModal("sessionRosterDialog");
+  if(S.session.kmtkGroup&&window.kmtkAddCurrentArcher)return window.kmtkAddCurrentArcher();
+  addArcherDuringSession();
+}
+function sessionRosterActionList(action) {
+  if(!S.session||S.session.savedToHistory||!["retire","reinstate","delete"].includes(action))return;
+  const targets=rosterTargets(), team=!!S.setup.fixedArcher;
+  const eligible=targets.filter(x=>action==="delete"?rosterCanDelete(x,targets):action==="retire"?!x.retired:x.retired);
+  const title=action==="retire"?rosterText(team?"RETIRE TEAM":"RETIRE ARCHER",team?"TARIK DIRI PASUKAN":"TARIK DIRI PEMANAH"):action==="reinstate"?rosterText(team?"REINSTATE TEAM":"REINSTATE ARCHER","AKTIFKAN SEMULA"):rosterText(team?"DELETE TEAM":"DELETE ARCHER",team?"PADAM PASUKAN":"PADAM PEMANAH");
+  const hint=action==="retire"?rosterText("Recorded scores are kept. Retired entries are skipped and shown as RET.","Markah dikekalkan. Entri tarik diri dilangkau dan ditanda RET."):action==="delete"?rosterText("Only entries with no scores can be removed. Keep at least one entry.","Hanya entri tanpa markah boleh dipadam. Kekalkan sekurang-kurangnya satu entri."):rosterText("Continue from the first incomplete round or end.","Sambung dari round atau end pertama yang belum lengkap.");
+  rosterModal('<h3>'+title+'</h3><p>'+hint+'</p><div style="display:grid;gap:8px;margin:12px 0">'+eligible.map(x=>'<button class="btn soft full" onclick="applySessionRosterAction(\''+action+'\','+x.index+')">'+esc(x.name)+(team?' · '+esc(x.archers.map(a=>a.name).join(' / ')):'')+'</button>').join('')+'</div><div class="modal-actions"><button class="btn soft full" onclick="manageSessionArchers()">‹ '+rosterText("BACK","KEMBALI")+'</button>'+rosterCloseButton()+'</div>');
+}
+async function applySessionRosterAction(action,index) {
+  const h=S.session,targets=rosterTargets(),target=targets.find(x=>x.index===Number(index));
+  if(!h||h.savedToHistory||!target||!["retire","reinstate","delete"].includes(action))return;
+  if(action==="delete"&&!rosterCanDelete(target,targets)||action==="retire"&&target.retired||action==="reinstate"&&!target.retired)return;
+  if(editMode&&editDirty)return (typeof scoreboardAlert==="function"?scoreboardAlert:alert)(rosterText("Update the edited score first.","Kemas kini markah yang sedang diedit dahulu."));
+  const message=(action==="retire"?rosterText("Retire ","Tarik diri "):action==="reinstate"?rosterText("Reinstate ","Aktifkan semula "):rosterText("Delete ","Padam "))+target.name+"?"+(action==="retire"?" "+rosterText("Recorded scores will be retained.","Markah akan dikekalkan."):"")+(window.scoreboardCategoryTimerActive?.()?" "+rosterText("The running timer will stop.","Pemasa yang sedang berjalan akan dihentikan."):"");
+  if(!await (typeof scoreboardConfirm==="function"?scoreboardConfirm(message):Promise.resolve(confirm(message))))return;
+  if(h!==S.session||h.savedToHistory||editMode&&editDirty||action==="delete"&&!rosterCanDelete(target,rosterTargets()))return;
+  if(!target.archers.every(a=>h.archers.includes(a)))return;
+  window.scoreboardStopCategoryTimer?.();
+  const r=currentRoundNo();
+  if(action==="retire"){target.archers.forEach(a=>{a.retired=true;a.retiredAt=new Date().toISOString();});}
+  else if(action==="reinstate"){target.archers.forEach(a=>{delete a.retired;delete a.retiredAt;});}
+  else {
+    const names=target.archers.map(a=>a.name);
+    h.archers=h.archers.filter(a=>!target.archers.includes(a));
+    S.active=S.active.filter(n=>!names.includes(n));
+    for(const n of names){if(h.lanes)delete h.lanes[n];if(h.groups)delete h.groups[n];if(S.lanes)delete S.lanes[n];if(S.groups)delete S.groups[n];}
+    if(S.setup.fixedArcher){
+      const f=S.setup.fixedArcher;f.teamNames=targets.filter(x=>x!==target).map(x=>x.name);f.teamCount=f.teamNames.length;f.teamName=f.teamNames[0];f.names=h.archers.map(a=>a.name);
+      h.archers.forEach((a,i)=>a.fixedTeamIndex=Math.floor(i/3));
+    }
+  }
+  editMode=false;editDirty=false;editEnd=null;selectedScoreCell=null;lastScoringArcherIndex=null;lastScoringEnd=null;
+  h.roundReady=false;
+  // Restore a reinstated participant at their first real unfinished row, or
+  // choose the earliest still-open round for the remaining active entries.
+  let next=null;
+  for(let rr=1;rr<=S.setup.rounds&&!next;rr++){
+    const slot=findNextOpenScoringPosition(rr);if(slot)next={...slot,round:rr};
+  }
+  if(next){h.idx=next.idx;h.currentRound=next.round;h.currentEnd=next.end;}
+  else {h.idx=Math.max(0,h.archers.findIndex(a=>!a.retired));h.currentRound=Math.min(r,S.setup.rounds);h.currentEnd=endsForRound(h.currentRound);}
+  const a=activeArcher();if(a&&!a.retired){a.r=h.currentRound;a.e=h.currentEnd;}
+  h.setup=JSON.parse(JSON.stringify(S.setup));
+  closeModal("sessionRosterDialog");saveUnfinished();scoring();
+}
+
+
 function addArcherDuringSession() {
   if (!S.session || document.getElementById("addArcherDialog")) return;
 
@@ -5743,16 +5854,16 @@ function summary() {
     const cpTotal = Math.max(1, Number(S.setup.checkPoints || S.setup.ends) || 1);
     rankingHTML = Array.from({length:S.setup.rounds},(_,ri)=>{
       const roundNo = ri + 1;
-      return `<div class="summary-round-block"><div class="summary-round-heading">ROUND ${roundNo}</div><div class="responsive-scroll"><table class="summary-table live-summary-table game-cp-summary-table"><thead><tr><th>Rank</th><th class="summary-archer">Archer</th><th class="game-total-col">Total</th>${Array.from({length:cpTotal},(_,i)=>`<th>CP${i+1}</th>`).join("")}</tr></thead><tbody>${ranking.map((item,rank)=>{ const vals=Array.from({length:cpTotal},(_,i)=>endTotal(item.archer,roundNo,i+1)); const total=vals.reduce((x,y)=>x+y,0); return `<tr><td>${rank+1}</td><td class="summary-archer summary-archer-name"><b>${esc(item.archer.name)}</b></td><td class="game-total-col"><b>${total}</b></td>${vals.map(v=>`<td>${v}</td>`).join("")}</tr>`; }).join("")}</tbody></table></div></div>`;
+      return `<div class="summary-round-block"><div class="summary-round-heading">ROUND ${roundNo}</div><div class="responsive-scroll"><table class="summary-table live-summary-table game-cp-summary-table"><thead><tr><th>Rank</th><th class="summary-archer">Archer</th><th class="game-total-col">Total</th>${Array.from({length:cpTotal},(_,i)=>`<th>CP${i+1}</th>`).join("")}</tr></thead><tbody>${ranking.map((item,rank)=>{ const vals=Array.from({length:cpTotal},(_,i)=>endTotal(item.archer,roundNo,i+1)); const total=vals.reduce((x,y)=>x+y,0); return `<tr><td>${archerRankLabel(item.archer,rank)}</td><td class="summary-archer summary-archer-name"><b>${esc(item.archer.name)}</b></td><td class="game-total-col"><b>${total}</b></td>${vals.map(v=>`<td>${v}</td>`).join("")}</tr>`; }).join("")}</tbody></table></div></div>`;
     }).join("");
   } else if (S.setup.distanceMode === "multiple") {
     rankingHTML = Array.from({length:S.setup.rounds},(_,ri)=>{
       const roundNo=ri+1, blocks=multiBlocks(roundNo);
-      return `<div class="summary-round-block"><div class="summary-round-heading">ROUND ${roundNo}${S.setup.multi?.roundMode==='one'?`: ${blocks[0]?.distance||0}m`:''}</div><div class="responsive-scroll"><table class="summary-table live-summary-table multi-summary-table"><colgroup><col class="summary-col-rank"><col class="summary-col-archer">${blocks.map(()=>`<col class="summary-col-round">`).join("")}${S.setup.multi?.roundMode==='one'?topMatrixLabels(S.setup.matrix).map(()=>`<col class="r157-matrix-col">`).join(""):'' }</colgroup><thead><tr><th>Rank</th><th class="summary-archer">Archer</th>${blocks.map(b=>`<th>${S.setup.multi?.roundMode==='one'?"Score":`${b.distance}m`}</th>`).join("")}${S.setup.multi?.roundMode==='one'?topMatrixLabels(S.setup.matrix).map(label=>`<th>${esc(label)}</th>`).join(""):'' }</tr></thead><tbody>${ranking.map((item,rank)=>{const vals=blocks.map(b=>pointsRange(item.archer,roundNo,b.start,b.end)); const total=vals.reduce((a,b)=>a+b,0); return `<tr><td>${rank+1}</td><td class="summary-archer summary-archer-name"><b>${esc(item.archer.name)}</b></td>${vals.map(v=>`<td>${v}</td>`).join("")}${S.setup.multi?.roundMode==='one'?topMatrixLabels(S.setup.matrix).map(label=>`<td>${(item.archer.scores?.[ri]||[]).flat().filter(v=>String(v)===String(label)).length}</td>`).join(""):'' }</tr>`}).join("")}</tbody></table></div></div>`;
+      return `<div class="summary-round-block"><div class="summary-round-heading">ROUND ${roundNo}${S.setup.multi?.roundMode==='one'?`: ${blocks[0]?.distance||0}m`:''}</div><div class="responsive-scroll"><table class="summary-table live-summary-table multi-summary-table"><colgroup><col class="summary-col-rank"><col class="summary-col-archer">${blocks.map(()=>`<col class="summary-col-round">`).join("")}${S.setup.multi?.roundMode==='one'?topMatrixLabels(S.setup.matrix).map(()=>`<col class="r157-matrix-col">`).join(""):'' }</colgroup><thead><tr><th>Rank</th><th class="summary-archer">Archer</th>${blocks.map(b=>`<th>${S.setup.multi?.roundMode==='one'?"Score":`${b.distance}m`}</th>`).join("")}${S.setup.multi?.roundMode==='one'?topMatrixLabels(S.setup.matrix).map(label=>`<th>${esc(label)}</th>`).join(""):'' }</tr></thead><tbody>${ranking.map((item,rank)=>{const vals=blocks.map(b=>pointsRange(item.archer,roundNo,b.start,b.end)); const total=vals.reduce((a,b)=>a+b,0); return `<tr><td>${archerRankLabel(item.archer,rank)}</td><td class="summary-archer summary-archer-name"><b>${esc(item.archer.name)}</b></td>${vals.map((v,i)=>`<td>${item.archer.retired&&!(item.archer.scores?.[ri]||[]).slice(blocks[i].start-1,blocks[i].end).flat().some(x=>x!==""&&x!=null)?"—":v}</td>`).join("")}${S.setup.multi?.roundMode==='one'?topMatrixLabels(S.setup.matrix).map(label=>`<td>${(item.archer.scores?.[ri]||[]).flat().filter(v=>String(v)===String(label)).length}</td>`).join(""):'' }</tr>`}).join("")}</tbody></table></div></div>`;
     }).join("");
   } else {
     const roundPoints=(archer,roundNo)=>pointsRange(archer,roundNo,1,endsForRound(roundNo));
-    rankingHTML=`<div class="responsive-scroll"><table class="summary-table live-summary-table"><colgroup><col class="summary-col-rank"><col class="summary-col-archer">${Array.from({length:S.setup.rounds},()=>`<col class="summary-col-round">`).join("")}<col class="summary-col-points"></colgroup><thead><tr><th>Rank</th><th class="summary-archer">Archer</th>${Array.from({length:S.setup.rounds},(_,i)=>`<th>R${i+1}</th>`).join("")}<th>Points</th></tr></thead><tbody>${ranking.map((item,rank)=>`<tr><td>${rank+1}</td><td class="summary-archer summary-archer-name"><b>${esc(item.archer.name)}</b></td>${Array.from({length:S.setup.rounds},(_,i)=>`<td>${roundPoints(item.archer,i+1)}</td>`).join("")}<td><b>${item.metrics.total}</b></td></tr>`).join("")}</tbody></table></div>`;
+    rankingHTML=`<div class="responsive-scroll"><table class="summary-table live-summary-table"><colgroup><col class="summary-col-rank"><col class="summary-col-archer">${Array.from({length:S.setup.rounds},()=>`<col class="summary-col-round">`).join("")}<col class="summary-col-points"></colgroup><thead><tr><th>Rank</th><th class="summary-archer">Archer</th>${Array.from({length:S.setup.rounds},(_,i)=>`<th>R${i+1}</th>`).join("")}<th>Points</th></tr></thead><tbody>${ranking.map((item,rank)=>`<tr><td>${archerRankLabel(item.archer,rank)}</td><td class="summary-archer summary-archer-name"><b>${esc(item.archer.name)}</b></td>${Array.from({length:S.setup.rounds},(_,i)=>`<td>${retiredRoundDisplay(item.archer,i+1,roundPoints(item.archer,i+1))}</td>`).join("")}<td><b>${item.metrics.total}</b></td></tr>`).join("")}</tbody></table></div>`;
   }
   const summaryFirstArcher = ranking[0]?.archer?.name || "";
   const summaryGroupNo = String(
@@ -6359,7 +6470,7 @@ function historyListHTML() {
 
 
         const leader =
-          ranking[0];
+          ranking.find(x=>!x.archer.retired);
 
         // Long multi-team titles need their own full-width row, not the date's column.
         const wideTitle = h.setup?.fixedArcher?.version === 1 && Number(h.setup.fixedArcher.teamCount) > 1;
@@ -6413,7 +6524,7 @@ function historyListHTML() {
               <div class="history-result">
 
                 <b>
-                  ${h.setup?.fixedArcher?.version === 1 ? `${esc(fixedTeamHistoryText(h))}` : leader ? `${leader.metrics.total} pts` : "-"}
+                  ${h.setup?.fixedArcher?.version === 1 ? `${esc(fixedTeamHistoryText(h))}` : leader ? `${leader.metrics.total} pts` : (ranking.length?"RET":"-")}
                 </b>
 
                 ${wideTitle ? "" : noteAction}
@@ -6468,6 +6579,7 @@ function historyRanking(h) {
     .sort(
       (a, b) =>
 
+        Number(!!a.archer.retired)-Number(!!b.archer.retired) ||
         b.metrics.total -
           a.metrics.total ||
 
@@ -7117,7 +7229,7 @@ function detailedResult(
                         <tr>
 
                           <td>
-                            ${rank + 1}
+                            ${archerRankLabel(a,rank)}
                           </td>
 
                           <td>
@@ -7137,7 +7249,7 @@ function detailedResult(
                               : ""
                           }
 
-                          ${setup.distanceMode === "multiple" ? resultDistanceTotals(a, setup).map(v => `<td><b>${v}</b></td>`).join("") : ""}
+                          ${setup.distanceMode === "multiple" ? resultDistanceTotals(a, setup).map((v,i) => `<td><b>${retiredDistanceDisplay(a,setup,i,v)}</b></td>`).join("") : ""}
 
                           <td>
                             <b>
@@ -7281,7 +7393,7 @@ function detailedArcherHTML(archer, setup) {
         const values = round[globalEndIndex] || Array(Number(setup.arrows) || 1).fill("");
         const total = values.reduce((sum, v) => sum + scoreValue(v), 0);
         blockTotal += total;
-        return `<tr><td>${localIndex + 1}</td>${[...values].sort((a,b)=>scoreValue(b)-scoreValue(a)).map(v=>`<td>${v || "-"}</td>`).join("")}<td><b>${total}</b></td></tr>`;
+        return `<tr><td>${localIndex + 1}</td>${[...values].sort((a,b)=>scoreValue(b)-scoreValue(a)).map(v=>`<td>${v || "-"}</td>`).join("")}<td><b>${archer.retired&&!values.some(v=>v!==""&&v!=null)?"—":total}</b></td></tr>`;
       }).join("");
 
       sections.push(`
@@ -7297,7 +7409,7 @@ function detailedArcherHTML(archer, setup) {
   }
 
   return `<div class="result-archer">
-    <h3>${esc(archer.name)}</h3>
+    <h3>${esc(archer.name)}${archer.retired?" · RET":""}</h3>
     ${sections.join("")}
     <div class="result-archer-total">
       <span><b>TOTAL</b>${m.total}</span>
@@ -7637,7 +7749,7 @@ function shareSummary(
 
 
       lines.push(
-        `*${rank + 1}. ${a.name}*: ` +
+        `*${archerRankLabel(a,rank)}. ${a.name}*: ` +
         `${m.total}/${m.max} pts`
       );
 
@@ -11063,7 +11175,7 @@ function userManualHTML() {
       <details class="manual-accordion"><summary>10. Corrections & Review</summary><div class="manual-accordion-body"><h4>Correct Scores</h4><p>Use the available Undo and score-editing controls to correct entries.</p><h4>Review Results</h4><ol><li>Review Summary before finishing.</li><li>Open completed sessions from Practice History to inspect Detailed Results and share them.</li></ol></div></details>
       <details class="manual-accordion"><summary>11. Language, Location & Backups</summary><div class="manual-accordion-body"><h4>Language</h4><p>Select ENG or BM on Home to change language.</p><h4>Archer List</h4><p>In Team mode, register names first as a reusable master Archer List. Select the archers for the current session. Delete names through Manage (Archer List) when needed.</p><h4>Location</h4><p>Automatic location detection requires browser permission and can be deselected when offered.</p><h4>Data Backup</h4><p class="manual-tip">Back up or export records in Settings before changing devices or clearing browser data.</p></div></details>
       <details class="manual-accordion"><summary>12. Quick Presets</summary><div class="manual-accordion-body"><p>Quick Presets let you reuse frequently used practice settings.</p><h4>Use a Preset</h4><p>Tap a saved preset to load its configuration.</p><h4>Create a Preset</h4><ol><li>Configure the practice format and settings.</li><li>Enable Save as Quick Preset.</li><li>Enter a preset name and save.</li></ol><h4>Manage Presets</h4><p>Use the edit icon to modify a preset or the dustbin icon to delete it.</p><p class="manual-tip"><b>Tip:</b> Review the loaded settings before starting.</p></div></details>
-      <details class="manual-accordion"><summary>KMTK 2027 — Multi-Category Scoring</summary><div class="manual-accordion-body"><ol><li>In Personal mode, select Adult Individual or the U17, U15 or U12 individual preset directly (no gender selection). In Team mode, select one of the four KMTK presets and tick one or more categories (Men/Women/Mixed or Boys/Girls/Mixed for each of U17, U15 and U12).</li><li>In Team mode, set the number of archers or teams for each category. Choose registered names from the list or type names manually.</li><li>Start scoring. In a multi-category Team session, use the category and archer tabs to switch. Tap Archer in the footer to add new archers directly to the selected individual category. Mixed combines men and women in one practice ranking; each category retains its own distance, scores and progress. A running timer must be stopped before switching.</li><li>Open Live Summary to view separate category rankings. Finish when every category is complete.</li><li>Practice History groups the categories together. Open a category for Detailed Results or choose Share/Print Selected Categories for a combined report.</li></ol><p>Save &amp; Exit keeps the whole unfinished session so it can be resumed. KMTK category formats and trio rosters are fixed after scoring starts. In individual categories, Archer also allows late entries from Round 1, End 1.</p></div></details>
+      <details class="manual-accordion"><summary>KMTK 2027 — Multi-Category Scoring</summary><div class="manual-accordion-body"><ol><li>In Personal mode, select Adult Individual or the U17, U15 or U12 individual preset directly (no gender selection). In Team mode, select one of the four KMTK presets and tick one or more categories (Men/Women/Mixed or Boys/Girls/Mixed for each of U17, U15 and U12).</li><li>In Team mode, set the number of archers or teams for each category. Choose registered names from the list or type names manually.</li><li>Start scoring. In a multi-category Team session, use the category and archer tabs to switch. Tap Archer in the footer to add new archers directly to the selected individual category. Mixed combines men and women in one practice ranking; each category retains its own distance, scores and progress. A running timer must be stopped before switching.</li><li>Open Live Summary to view separate category rankings. Finish when every category is complete.</li><li>Practice History groups the categories together. Open a category for Detailed Results or choose Share/Print Selected Categories for a combined report.</li></ol><p>Save &amp; Exit keeps the whole unfinished session so it can be resumed. KMTK category formats and trio rosters are fixed after scoring starts. In individual categories, Archer also allows late entries from Round 1, End 1. Manage Archers supports Retire, Reinstate and Delete (only before scoring). Retired entries keep their scores, are skipped and are shown as RET without a rank. In trio events these actions apply to the whole team.</p></div></details>
       <details class="manual-accordion"><summary>13. Manage Scoring Matrix</summary><div class="manual-accordion-body"><h4>Select a Matrix</h4><p>Open Manage Scoring Matrix to review and select the scoring values used for a session.</p><h4>Manage Matrices</h4><p>Use the available management controls to configure scoring options. Use the dustbin icon to delete a custom matrix.</p><p class="manual-tip"><b>Important:</b> Check the selected matrix before starting. It determines the score buttons, totals and point breakdown.</p></div></details>
       <details class="manual-accordion"><summary>14. Scoring Page Controls & Current Ranking</summary><div class="manual-accordion-body"><h4>Scoring Page Controls</h4><p>The available controls depend on the active format and session.</p><ul><li>Round, End and Arrows/End.</li><li>Check Points (CP).</li><li>Lane, Group and Timer.</li></ul><p>Use the relevant control to review or adjust an available setting.</p><h4>Current Ranking</h4><p>Select Summary to view scores and ranking during the session. Rankings reflect scores recorded so far and may change as scoring continues.</p></div></details>
       <details class="manual-accordion"><summary>15. Contact & Feedback</summary><div class="manual-accordion-body"><h4>Send Feedback</h4><ol><li>Open Application Info → Contact &amp; Feedback.</li><li>Rate the app, including usability, speed, scoring accuracy, timer and sharing.</li><li>Add comments or report an issue in the available fields.</li><li>Use the provided submission or sharing option.</li></ol></div></details>
@@ -11086,7 +11198,7 @@ function userManualHTML() {
       <details class="manual-accordion"><summary>10. Pembetulan & Semakan Markah</summary><div class="manual-accordion-body"><h4>Betulkan Markah</h4><p>Gunakan fungsi Undo dan sunting markah yang tersedia untuk membuat pembetulan.</p><h4>Semak Keputusan</h4><ol><li>Semak Summary sebelum tamat sesi.</li><li>Buka sesi lengkap dalam Sejarah Latihan untuk melihat dan berkongsi Keputusan Terperinci.</li></ol></div></details>
       <details class="manual-accordion"><summary>11. Bahasa, Lokasi & Sandaran</summary><div class="manual-accordion-body"><h4>Bahasa</h4><p>Pilih ENG atau BM pada skrin utama untuk menukar bahasa.</p><h4>Senarai Pemanah</h4><p>Dalam mod Pasukan, daftar nama pemanah sebagai senarai utama yang boleh digunakan semula. Pilih pemanah untuk sesi semasa. Padam nama melalui Manage (Archer List) apabila perlu.</p><h4>Lokasi</h4><p>Pengesanan lokasi automatik memerlukan kebenaran pelayar dan boleh dinyahpilih apabila tersedia.</p><h4>Sandaran Data</h4><p class="manual-tip">Buat sandaran atau eksport rekod dalam Tetapan sebelum bertukar peranti atau memadam data pelayar.</p></div></details>
       <details class="manual-accordion"><summary>12. Quick Presets</summary><div class="manual-accordion-body"><p>Quick Presets membolehkan tetapan latihan yang kerap digunakan dipilih semula.</p><h4>Gunakan Preset</h4><p>Tekan preset yang disimpan untuk memuatkan tetapan.</p><h4>Cipta Preset</h4><ol><li>Lengkapkan format dan tetapan latihan.</li><li>Aktifkan Save as Quick Preset.</li><li>Masukkan nama preset dan simpan.</li></ol><h4>Urus Preset</h4><p>Gunakan ikon sunting untuk mengubah preset atau ikon tong sampah untuk memadamnya.</p><p class="manual-tip"><b>Tip:</b> Semak tetapan sebelum memulakan sesi.</p></div></details>
-      <details class="manual-accordion"><summary>KMTK 2027 — Pemarkahan Pelbagai Kategori</summary><div class="manual-accordion-body"><ol><li>Dalam mod Peribadi, pilih Individu Dewasa atau Individu Remaja B17, B15 atau Cilik B12 secara terus (tanpa pilihan jantina). Dalam mod Pasukan, pilih salah satu daripada empat preset KMTK dan tandakan satu atau lebih kategori (Lelaki/Wanita/Campuran atau Lelaki/Perempuan/Campuran bagi setiap B17, B15 dan B12).</li><li>Dalam mod Pasukan, tetapkan bilangan pemanah atau pasukan bagi setiap kategori. Pilih nama berdaftar daripada senarai atau taip nama secara manual.</li><li>Mulakan pemarkahan. Dalam sesi Pasukan pelbagai kategori, gunakan tab kategori dan pemanah untuk bertukar. Tekan Pemanah di footer untuk terus menambah pemanah baharu ke kategori individu yang dipilih. Campuran menghimpunkan lelaki dan wanita dalam satu ranking latihan; jarak, markah dan kemajuan setiap kategori kekal berasingan. Hentikan pemasa yang berjalan sebelum bertukar.</li><li>Buka Live Summary untuk melihat kedudukan setiap kategori. Tamatkan sesi apabila semua kategori selesai.</li><li>Sejarah Latihan mengumpulkan kategori bersama. Buka kategori untuk Keputusan Terperinci atau pilih Kongsi/Cetak Kategori Dipilih untuk laporan gabungan.</li></ol><p>Simpan &amp; Keluar menyimpan keseluruhan sesi yang belum selesai untuk disambung. Format dan senarai trio KMTK dikekalkan selepas sesi bermula. Bagi kategori individu, butang Pemanah juga membolehkan penambahan pemanah bermula pada Round 1, End 1.</p></div></details>
+      <details class="manual-accordion"><summary>KMTK 2027 — Pemarkahan Pelbagai Kategori</summary><div class="manual-accordion-body"><ol><li>Dalam mod Peribadi, pilih Individu Dewasa atau Individu Remaja B17, B15 atau Cilik B12 secara terus (tanpa pilihan jantina). Dalam mod Pasukan, pilih salah satu daripada empat preset KMTK dan tandakan satu atau lebih kategori (Lelaki/Wanita/Campuran atau Lelaki/Perempuan/Campuran bagi setiap B17, B15 dan B12).</li><li>Dalam mod Pasukan, tetapkan bilangan pemanah atau pasukan bagi setiap kategori. Pilih nama berdaftar daripada senarai atau taip nama secara manual.</li><li>Mulakan pemarkahan. Dalam sesi Pasukan pelbagai kategori, gunakan tab kategori dan pemanah untuk bertukar. Tekan Pemanah di footer untuk terus menambah pemanah baharu ke kategori individu yang dipilih. Campuran menghimpunkan lelaki dan wanita dalam satu ranking latihan; jarak, markah dan kemajuan setiap kategori kekal berasingan. Hentikan pemasa yang berjalan sebelum bertukar.</li><li>Buka Live Summary untuk melihat kedudukan setiap kategori. Tamatkan sesi apabila semua kategori selesai.</li><li>Sejarah Latihan mengumpulkan kategori bersama. Buka kategori untuk Keputusan Terperinci atau pilih Kongsi/Cetak Kategori Dipilih untuk laporan gabungan.</li></ol><p>Simpan &amp; Keluar menyimpan keseluruhan sesi yang belum selesai untuk disambung. Format dan senarai trio KMTK dikekalkan selepas sesi bermula. Bagi kategori individu, butang Pemanah juga membolehkan penambahan pemanah bermula pada Round 1, End 1. Urus Pemanah menyediakan Tarik Diri, Aktifkan Semula dan Padam (hanya sebelum markah dimasukkan). Entri RET mengekalkan markah tetapi dilangkau dan tidak diberikan kedudukan. Bagi trio, tindakan ini terpakai kepada seluruh pasukan.</p></div></details>
       <details class="manual-accordion"><summary>13. Manage Scoring Matrix</summary><div class="manual-accordion-body"><h4>Pilih Matriks</h4><p>Buka Manage Scoring Matrix untuk menyemak dan memilih nilai markah bagi sesi.</p><h4>Urus Matriks</h4><p>Gunakan kawalan pengurusan matriks untuk menetapkan pilihan pemarkahan. Gunakan ikon tong sampah untuk memadam matriks tersuai.</p><p class="manual-tip"><b>Penting:</b> Semak matriks sebelum bermula kerana ia menentukan butang markah, jumlah skor dan pecahan mata.</p></div></details>
       <details class="manual-accordion"><summary>14. Kawalan Scoring Page & Kedudukan Semasa</summary><div class="manual-accordion-body"><h4>Kawalan Scoring Page</h4><p>Kawalan yang tersedia bergantung pada format serta sesi aktif.</p><ul><li>Round, End dan Arrows/End.</li><li>Check Points (CP).</li><li>Lane, Group dan Timer.</li></ul><p>Gunakan kawalan berkaitan untuk menyemak atau mengubah tetapan yang dibenarkan.</p><h4>Kedudukan Semasa</h4><p>Pilih Summary untuk melihat markah dan kedudukan semasa. Kedudukan berdasarkan markah yang sudah direkod dan boleh berubah sepanjang sesi.</p></div></details>
       <details class="manual-accordion"><summary>15. Contact & Feedback</summary><div class="manual-accordion-body"><h4>Hantar Maklum Balas</h4><ol><li>Buka Info Aplikasi → Contact &amp; Feedback.</li><li>Berikan penilaian terhadap kemudahan penggunaan, kelajuan, ketepatan markah, pemasa dan perkongsian.</li><li>Tambah komen atau laporkan masalah dalam ruangan yang tersedia.</li><li>Gunakan pilihan penghantaran atau perkongsian yang disediakan.</li></ol></div></details>

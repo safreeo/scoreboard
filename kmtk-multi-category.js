@@ -34,10 +34,10 @@
   const activeBatch=()=>batch&&member(S.session)&&S.session.kmtkGroup.id===batch.id;
   const matches=(h,id)=>member(h)&&h.kmtkGroup.id===id;
   const historyGroup=h=>S.history.map((record,index)=>({record,index})).filter(x=>matches(x.record,h.kmtkGroup.id)).sort((a,b)=>a.record.kmtkGroup.order-b.record.kmtkGroup.order);
-  const complete=h=>!!h?.archers?.length&&h.archers.every(a=>Array.from({length:h.setup.rounds},(_,r)=>Array.from({length:endsForRound(r+1,h.setup)},(_,e)=>!!a.locked?.[r]?.[e]).every(Boolean)).every(Boolean));
+  const complete=h=>!!h?.archers?.length&&h.archers.every(a=>a.retired||Array.from({length:h.setup.rounds},(_,r)=>Array.from({length:endsForRound(r+1,h.setup)},(_,e)=>!!a.locked?.[r]?.[e]).every(Boolean)).every(Boolean));
   const progress=h=>{
-    const total=h.archers.length*Array.from({length:h.setup.rounds},(_,r)=>endsForRound(r+1,h.setup)).reduce((a,b)=>a+b,0);
-    const done=h.archers.reduce((n,a)=>n+a.locked.flat().filter(Boolean).length,0);
+    const total=h.archers.filter(a=>!a.retired).length*Array.from({length:h.setup.rounds},(_,r)=>endsForRound(r+1,h.setup)).reduce((a,b)=>a+b,0);
+    const done=h.archers.filter(a=>!a.retired).reduce((n,a)=>n+a.locked.flat().filter(Boolean).length,0);
     return {done,total};
   };
   const allComplete=()=>batch?.sessions.every(complete);
@@ -247,7 +247,7 @@
   };
   window.kmtkNextCategory=()=>{if(activeBatch()){const i=batch.sessions.findIndex(h=>!complete(h));if(i>=0)kmtkSwitchCategory(i);}};
   function groupSummaryHTML(h,i){
-    const team=!!h.setup.fixedArcher,rows=team?fixedTeamResults(h).sort((a,b)=>a.rank-b.rank).map(x=>[x.rank,x.name,x.total,x.maximum]):historyRanking(h).map((x,j)=>[j+1,x.archer.name,x.metrics.total,x.metrics.max||x.metrics.maximum||h.setup.arrows*5*Array.from({length:h.setup.rounds},(_,ri)=>endsForRound(ri+1,h.setup)).reduce((a,b)=>a+b,0)]);
+    const team=!!h.setup.fixedArcher,rows=team?fixedTeamResults(h).sort((a,b)=>(Number(a.rank)||Infinity)-(Number(b.rank)||Infinity)).map(x=>[x.rank,x.name,x.total,x.maximum]):historyRanking(h).map((x,j)=>[archerRankLabel(x.archer,j),x.archer.name,x.metrics.total,x.metrics.max||x.metrics.maximum||h.setup.arrows*5*Array.from({length:h.setup.rounds},(_,ri)=>endsForRound(ri+1,h.setup)).reduce((a,b)=>a+b,0)]);
     const p=progress(h);
     return '<section class="card"><div class="section">'+esc(labelFor(h.kmtkGroup.kind,h.kmtkGroup.category))+'</div><p>'+p.done+'/'+p.total+' '+t('score rows submitted','baris markah dihantar')+(complete(h)?' ✓':'')+'</p><div class="responsive-scroll"><table class="summary-table live-summary-table"><thead><tr><th>'+t('Rank','Kedudukan')+'</th><th>'+ (team?t('Team','Pasukan'):t('Archer','Pemanah'))+'</th><th>'+t('Points','Mata')+'</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+x[0]+'</td><td><b>'+esc(x[1])+'</b></td><td>'+x[2]+' / '+x[3]+'</td></tr>').join('')+'</tbody></table></div><button class="btn soft full kmtk-category-summary-button" onclick="kmtkSwitchCategory('+i+',\'summary\')">'+t('VIEW CATEGORY SUMMARY','LIHAT RINGKASAN KATEGORI')+'</button></section>';
   }
@@ -290,8 +290,8 @@
   bottomNavHTML=function(){
     if(!activeBatch())return baseNav.apply(this,arguments);
     const round=S.setup.fixedArcher?'':'<button onclick="kmtkRoundPicker()"><span class="nav-icon nav-emoji">🔄</span><small>'+t('Rounds','Round')+'</small></button>';
-    const archer=S.setup.fixedArcher||batch.saved?'':'<button onclick="kmtkScoringArcherPicker()"><span class="nav-icon nav-archer">♙</span><small>'+t('Archer','Pemanah')+'</small></button>';
-    return '<nav class="score-bottom-nav compact-bottom-nav kmtk-batch-nav '+(round?(archer?'four':'three'):'two')+'"><button onclick="showExitDialog()"><span class="nav-icon nav-back">‹</span><small>'+t('Back','Kembali')+'</small></button>'+archer+round+'<button onclick="summary()"><span class="nav-icon nav-emoji">📊</span><small>'+t('Live Summary','Ringkasan Langsung')+'</small></button></nav>';
+    const archer=batch.saved?'':'<button onclick="kmtkManageArchers()"><span class="nav-icon nav-archer">♙</span><small>'+t('Archer','Pemanah')+'</small></button>';
+    return '<nav class="score-bottom-nav compact-bottom-nav kmtk-batch-nav '+(round?(archer?'four':'three'):(archer?'three':'two'))+'"><button onclick="showExitDialog()"><span class="nav-icon nav-back">‹</span><small>'+t('Back','Kembali')+'</small></button>'+archer+round+'<button onclick="summary()"><span class="nav-icon nav-emoji">📊</span><small>'+t('Live Summary','Ringkasan Langsung')+'</small></button></nav>';
   };
   function archerPickerCard(content){
     if(!activeBatch())return;
@@ -301,6 +301,16 @@
   }
   const pickerClose=()=>'<button class="btn soft full" onclick="closeModal(\'kmtkScoringArcherDialog\')">'+t('CLOSE','TUTUP')+'</button>';
   const pickerBack=()=>'<button class="btn soft full" onclick="kmtkScoringArcherPicker()">‹ '+t('CATEGORIES','KATEGORI')+'</button>';
+  window.kmtkAddCurrentArcher=()=>{if(activeBatch())kmtkAddScoringArcherForm(batch.active);};
+  window.kmtkManageArchers=function(){
+    if(!activeBatch()||batch.saved)return;
+    if(batch.sessions.length===1)return manageSessionArchers();
+    archerPickerCard('<h3>'+t('SELECT CATEGORY','PILIH KATEGORI')+'</h3><div class="kmtk-choice-list">'+batch.sessions.map((h,i)=>'<button class="btn '+(i===batch.active?'primary':'soft')+'" onclick="kmtkManageCategory('+i+')">'+esc(categoryLabel(h.kmtkGroup.category))+' · '+categoryDistance(batch.kind,h.kmtkGroup.category)+'</button>').join('')+'</div>'+pickerClose());
+  };
+  window.kmtkManageCategory=async function(i){
+    if(!await switchCategory(i)||batch.saved)return;
+    closeModal('kmtkScoringArcherDialog');scoring();manageSessionArchers();
+  };
   window.kmtkScoringArcherPicker=function(){
     if(!activeBatch()||S.setup.fixedArcher||batch.saved)return;
     if(batch.sessions.length===1)return kmtkAddScoringArcherForm(0);
@@ -364,14 +374,14 @@
     records.forEach(h=>{
       const s=h.setup;lines.push('', '*'+labelFor(h.kmtkGroup.kind,h.kmtkGroup.category)+'*',s.target+'cm | '+s.matrix+' | '+fmt(s));
       if(s.fixedArcher){
-        fixedTeamResults(h).sort((a,b)=>a.rank-b.rank).forEach(team=>{
+        fixedTeamResults(h).sort((a,b)=>(Number(a.rank)||Infinity)-(Number(b.rank)||Infinity)).forEach(team=>{
           lines.push('',team.rank+'. *'+team.name+'*');
           team.archers.forEach((a,i)=>lines.push(a.name+' ('+(a.fixedDistance||s.fixedArcher.distances[i])+'m): '+historyMetrics(a,s).total+' pts'));
           lines.push('*Team score: '+team.total+'/'+team.maximum+' pts*');
         });
       }else{
         const maximum=s.arrows*5*Array.from({length:s.rounds},(_,r)=>endsForRound(r+1,s)).reduce((a,b)=>a+b,0);
-        historyRanking(h).forEach((x,i)=>{const m=x.metrics,a=x.archer;lines.push('',(i+1)+'. *'+a.name+'*: '+m.total+'/'+maximum+' pts','    └ '+a.scores.map((r,j)=>'R'+(j+1)+(s.distanceMode==='multiple'?' '+s.multi.roundDistances[j]+'m':'')+': '+r.flat().reduce((n,v)=>n+scoreValue(v),0)).join(', ')+' | 5:'+scoreCountFor(a,'5')+' | 4:'+scoreCountFor(a,'4')+' | Avg:'+m.avg.toFixed(2)+' | Score: '+m.score.toFixed(1)+'%');});
+        historyRanking(h).forEach((x,i)=>{const m=x.metrics,a=x.archer;lines.push('',archerRankLabel(a,i)+'. *'+a.name+'*: '+m.total+'/'+maximum+' pts','    └ '+a.scores.map((r,j)=>'R'+(j+1)+(s.distanceMode==='multiple'?' '+s.multi.roundDistances[j]+'m':'')+': '+retiredRoundDisplay(a,j+1,r.flat().reduce((n,v)=>n+scoreValue(v),0))).join(', ')+' | 5:'+scoreCountFor(a,'5')+' | 4:'+scoreCountFor(a,'4')+' | Avg:'+m.avg.toFixed(2)+' | Score: '+m.score.toFixed(1)+'%');});
       }
     });
     lines.push('',rule,'App: Scoreboard');if(first.location)lines.push('Loc: '+first.location);return lines.join('\n');

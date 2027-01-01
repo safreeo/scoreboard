@@ -251,13 +251,14 @@
     if(live()&&!editMode){
       const r=currentRoundNo(),e=currentEndNo(),i=S.session.idx;
       for(let prev=1;!roundView()&&prev<r;prev++)if(!allArchersRoundComplete(prev))return alertUser(t('Complete previous rounds first.','Lengkapkan pusingan sebelumnya.'));
-      for(let prev=1;prev<e;prev++)if(S.session.archers.some(a=>!endLocked(a,r,prev)))return alertUser(t('Complete previous ends first.','Lengkapkan End sebelumnya.'));
-      if(S.session.archers.slice(Math.floor(i/3)*3,i).some(a=>!endLocked(a,r,e)))return alertUser(t('Follow the shooting sequence shown in the setup.','Ikuti urutan panahan dalam tetapan.'));
+      for(let prev=1;prev<e;prev++)if(S.session.archers.some(a=>!a.retired&&!endLocked(a,r,prev)))return alertUser(t('Complete previous ends first.','Lengkapkan End sebelumnya.'));
+      if(S.session.archers.slice(Math.floor(i/3)*3,i).some(a=>!a.retired&&!endLocked(a,r,e)))return alertUser(t('Follow the shooting sequence shown in the setup.','Ikuti urutan panahan dalam tetapan.'));
     }
     return baseSubmit.apply(this,arguments);
   };
   // Advance within the same End across teams, then advance the End only after all teams submit.
   function nextOpenRound(a,from=1){
+    if(a?.retired)return null;
     for(let r=from;r<=S.setup.rounds;r++)if(!endLocked(a,r,1))return r;
     for(let r=1;r<from;r++)if(!endLocked(a,r,1))return r;
     return null;
@@ -272,10 +273,10 @@
     // jump to the first incomplete Round automatically without a Finish Round dialog.
     for(let offset=1;offset<=as.length;offset++){
       const i=(idx+offset)%as.length;
-      if(!endLocked(as[i],r,1)){setRoundPosition(i,r);saveUnfinished();scoring();return;}
+      if(!as[i].retired&&!endLocked(as[i],r,1)){setRoundPosition(i,r);saveUnfinished();scoring();return;}
     }
     for(let rr=1;rr<=S.setup.rounds;rr++)for(let i=0;i<as.length;i++){
-      if(!endLocked(as[i],rr,1)){setRoundPosition(i,rr);saveUnfinished();scoring();return;}
+      if(!as[i].retired&&!endLocked(as[i],rr,1)){setRoundPosition(i,rr);saveUnfinished();scoring();return;}
     }
     setRoundPosition(idx,r);saveUnfinished();scoring();
   }
@@ -286,7 +287,7 @@
     as[idx].r=r;as[idx].e=nextSequentialEndForArcher(as[idx],r)||endsForRound(r);
     for(let offset=1;offset<=as.length;offset++){
       const i=(idx+offset)%as.length;
-      if(!endLocked(as[i],r,e)){S.session.idx=i;as[i].r=r;as[i].e=e;S.session.currentRound=r;S.session.currentEnd=e;saveUnfinished();scoring();return;}
+      if(!as[i].retired&&!endLocked(as[i],r,e)){S.session.idx=i;as[i].r=r;as[i].e=e;S.session.currentRound=r;S.session.currentEnd=e;saveUnfinished();scoring();return;}
     }
     const next=findNextOpenScoringPosition(r);
     if(next){
@@ -326,7 +327,7 @@
     return '<div class="score-grid fixed-round-grid" style="--arrow-count:'+arrows+';">'+header+rows+'<div class="fixed-round-grand-total"><span>'+t('TOTAL SCORE','JUMLAH MATA')+'</span><strong>'+roundCumulative(a,n)+' / '+(n*arrows*maxPointForMatrix(S.setup.matrix))+'</strong></div></div>';
   };
   window.fixedChooseRound=function(r,arrow=null){
-    if(!roundView()||!int(r,1,S.setup.rounds))return;
+    if(!roundView()||activeArcher()?.retired||!int(r,1,S.setup.rounds))return;
     r=Number(r);const a=activeArcher(),locked=endLocked(a,r,1);if(!a)return;
     if(editMode){
       if(!locked)return;
@@ -346,7 +347,7 @@
   const baseEdit=beginEditEnd;beginEditEnd=function(){
     if(!roundView())return baseEdit.apply(this,arguments);
     if(hasRoundDraft())return updateEditedEnd();
-    if(!activeArcher().locked.some(round=>round[0]))return;
+    if(activeArcher()?.retired||!activeArcher().locked.some(round=>round[0]))return;
     roundDraft=null;editMode=true;editEnd=null;editDirty=false;selectedScoreCell=null;
     saveUnfinished();scoring();
   };
@@ -388,6 +389,7 @@
   function fixedScoringEnd(r){return findNextOpenScoringPosition(r)?.end||endsForRound(r);}
   window.fixedSelectArcher=function(i){
     if(!live())return selectArcher(i);
+    if(S.session.archers[i]?.retired)return;
     if(roundView()){
       if(!S.session.archers[i])return;
       if(editMode&&editDirty&&!confirm(t('Discard unsaved edits?','Buang perubahan yang belum disimpan?')))return;
@@ -406,7 +408,7 @@
   window.fixedSelectTeam=function(index){
     if(!live())return;
     const first=Number(index)*3;
-    if(!S.session.archers[first])return;
+    if(!S.session.archers[first]||S.session.archers[first].retired)return;
     const r=currentRoundNo(),e=roundView()?1:fixedScoringEnd(r),group=S.session.archers.slice(first,first+3);
     let available=group.findIndex(a=>!endLocked(a,r,e));
     if(roundView()&&available<0)available=group.findIndex(a=>nextOpenRound(a,r)!==null);
@@ -415,25 +417,26 @@
   const baseTabs=archerTabs;archerTabs=function(){
     if(!live())return baseTabs();
     const f=S.setup.fixedArcher,j=Math.floor(S.session.idx/3),first=j*3,as=S.session.archers.slice(first,first+3);
-    const group=teamCount(f)>1?'<div class="fixed-scoring-team"><label for="fixedScoringTeam">'+t('Team','Pasukan')+'</label><select id="fixedScoringTeam" onchange="fixedSelectTeam(this.value);this.value=Math.floor(S.session.idx/3)">'+teamNames(f).map((name,i)=>'<option value="'+i+'" '+(i===j?'selected':'')+'>'+esc(name||teamLabel(f,i))+'</option>').join('')+'</select></div>':'';
-    return group+'<div class="archer-tabs compact-archer-tabs">'+as.map((a,i)=>'<button class="archer-tab '+(first+i===S.session.idx?'active':'')+'" onclick="fixedSelectArcher('+(first+i)+')"><span>'+esc(a.name)+' · '+dist(S.setup,a,first+i)+'m</span></button>').join('')+'</div>';
+    const group=teamCount(f)>1?'<div class="fixed-scoring-team"><label for="fixedScoringTeam">'+t('Team','Pasukan')+'</label><select id="fixedScoringTeam" onchange="fixedSelectTeam(this.value);this.value=Math.floor(S.session.idx/3)">'+teamNames(f).map((name,i)=>'<option value="'+i+'" '+(i===j?'selected':'')+(S.session.archers[i*3]?.retired?' disabled':'')+'>'+esc(name||teamLabel(f,i))+(S.session.archers[i*3]?.retired?' · RET':'')+'</option>').join('')+'</select></div>':'';
+    return group+'<div class="archer-tabs compact-archer-tabs">'+as.map((a,i)=>'<button class="archer-tab '+(first+i===S.session.idx?'active':'')+'" '+(a.retired?'disabled':'')+' onclick="fixedSelectArcher('+(first+i)+')"><span>'+esc(a.name)+(a.retired?' · RET':'')+' · '+dist(S.setup,a,first+i)+'m</span></button>').join('')+'</div>';
   };
-  const baseNav=bottomNavHTML;bottomNavHTML=function(){if(!live())return baseNav();return '<nav class="score-bottom-nav compact-bottom-nav fixed-team-nav"><button onclick="showExitDialog()"><span class="nav-icon nav-back">‹</span><small>'+t('Back','Kembali')+'</small></button><button onclick="summary()"><span class="nav-icon nav-emoji">📊</span><small>'+t('Live Summary','Ringkasan Langsung')+'</small></button></nav>';};
+  const baseNav=bottomNavHTML;bottomNavHTML=function(){if(!live())return baseNav();return '<nav class="score-bottom-nav compact-bottom-nav fixed-team-nav'+(!S.session.savedToHistory?' fixed-roster-nav':'')+'"><button onclick="showExitDialog()"><span class="nav-icon nav-back">‹</span><small>'+t('Back','Kembali')+'</small></button>'+(!S.session.savedToHistory?'<button onclick="manageSessionArchers()"><span class="nav-icon nav-archer">♙</span><small>'+t('Archer','Pemanah')+'</small></button>':'')+'<button onclick="summary()"><span class="nav-icon nav-emoji">📊</span><small>'+t('Live Summary','Ringkasan Langsung')+'</small></button></nav>';};
   function teamResults(h){
     const s=h.setup,f=s.fixedArcher;
     const data=teamNames(f).map((name,i)=>{
       const archers=h.archers.slice(i*3,i*3+3);
       const total=teamTotal({setup:s,archers});
       const count=value=>archers.reduce((n,a)=>n+(a.scores||[]).reduce((sum,r,ri)=>sum+r.reduce((x,e,ei)=>x+(a.locked?.[ri]?.[ei]?e.filter(v=>String(v)===value).length:0),0),0),0);
-      return {name:name||teamLabel(f,i),index:i,archers,total,maximum:max(s),five:count('5'),four:count('4')};
+      return {name:name||teamLabel(f,i),index:i,archers,total,maximum:max(s),five:count('5'),four:count('4'),retired:archers.some(a=>a.retired)};
     });
     const compare=(a,b)=>b.total-a.total||(s.kmtkPreset?(b.five-a.five||b.four-a.four):0);
-    const ranked=[...data].sort(compare);
+    const ranked=data.filter(x=>!x.retired).sort(compare);
     ranked.forEach((x,i)=>x.rank=i&&compare(x,ranked[i-1])===0?ranked[i-1].rank:i+1);
+    data.filter(x=>x.retired).forEach(x=>x.rank="RET");
     return data;
   }
   window.fixedTeamResults=teamResults;
-  window.fixedTeamHistoryText=h=>{const ts=teamResults(h);return ts.length===1?ts[0].name+' • '+ts[0].total+' pts':ts.length+' '+t('teams','pasukan')+' • '+t('Top score','Mata tertinggi')+': '+Math.max(...ts.map(x=>x.total))+' pts';};
+  window.fixedTeamHistoryText=h=>{const ts=teamResults(h);return ts.length===1?ts[0].name+(ts[0].retired?' · RET':'')+' • '+ts[0].total+' pts':ts.length+' '+t('teams','pasukan')+' • '+t('Top score','Mata tertinggi')+': '+(ts.some(x=>!x.retired)?Math.max(...ts.filter(x=>!x.retired).map(x=>x.total))+' pts':'RET');};
   const endRows=s=>Number(s.rounds)===1&&Number(s.ends)>1;
   function teamProgress(s,archers){
     const byEnd=endRows(s),count=Number(byEnd?s.ends:s.rounds);
@@ -491,7 +494,7 @@
     if(distanceCols.length===1)distanceCols.length=0;
     const headers=[t('Rank','Kedudukan'),t('Team','Pasukan'),...distanceCols.map(d=>d+'m'),t('Total','Jumlah'),
       ...(showStats&&opts.has('highest')?[l1,l2]:[]),...(showStats&&opts.has('score')?[t('Score %','Markah %')]:[]),...(showStats&&opts.has('average')?[t('Average','Purata')]:[])];
-    const rows=[...ts].sort((a,b)=>a.rank-b.rank).map(team=>{
+    const rows=[...ts].sort((a,b)=>(Number(a.rank)||Infinity)-(Number(b.rank)||Infinity)).map(team=>{
       const stats=reportStats(team.archers,s),values=[team.rank,team.name,...distanceCols.map(d=>team.archers.reduce((sum,a,i)=>sum+(dist(s,a,i)===d?reportStats([a],s).total:0),0)),team.total+' / '+team.maximum,
         ...(showStats&&opts.has('highest')?[stats.counts[l1]||0,stats.counts[l2]||0]:[]),...(showStats&&opts.has('score')?[stats.score.toFixed(1)+'%']:[]),...(showStats&&opts.has('average')?[stats.avg.toFixed(2)]:[])];
       return '<tr>'+values.map((value,i)=>'<td>'+(i>=1&&i<=distanceCols.length+2?'<b>'+esc(value)+'</b>':esc(value))+'</td>').join('')+'</tr>';
@@ -501,7 +504,7 @@
     return tableWrap('<thead><tr>'+head+'</tr></thead><tbody>'+rows.join('')+'</tbody>',classes);
   }
   function rankingSection(h,liveMode){
-    if(liveMode&&teamCount(h.setup.fixedArcher)===1)return '';
+    if(liveMode&&teamCount(h.setup.fixedArcher)===1&&!h.archers.some(a=>a.retired))return '';
     return '<section class="card fixed-team-ranking-card"><div class="section result-section-title">'+(liveMode?t('CURRENT RANKING','KEDUDUKAN SEMASA'):t('RANKING SUMMARY','RINGKASAN KEDUDUKAN'))+'</div>'+rankTable(h,liveMode)+'</section>';
   }
   function table(h,team,printMode=false,heading=''){
@@ -520,10 +523,10 @@
   }
   function teamSections(h,liveMode,details){
     const s=h.setup,teams=teamResults(h);
-    if(details)teams.sort((a,b)=>a.rank-b.rank);
+    if(details)teams.sort((a,b)=>(Number(a.rank)||Infinity)-(Number(b.rank)||Infinity));
     return teams.map(team=>{
       const stats=reportStats(team.archers,s);
-      return '<section class="card fixed-team-result">'+(details?'<div class="section result-section-title">'+t('DETAILED RESULTS','KEPUTUSAN TERPERINCI')+'</div>':'')+'<h2 class="fixed-team-heading">'+esc(team.name)+'</h2>'+table(h,team)+(details?
+      return '<section class="card fixed-team-result">'+(details?'<div class="section result-section-title">'+t('DETAILED RESULTS','KEPUTUSAN TERPERINCI')+'</div>':'')+'<h2 class="fixed-team-heading">'+esc(team.name)+(team.retired?' · RET':'')+'</h2>'+table(h,team)+(details?
         statCards(stats,s)+breakdownBlock(stats,s)+team.archers.map((a,i)=>{
           const individual=reportStats([a],s);
           return '<div class="result-archer"><h3>'+esc(a.name)+' · '+dist(s,a,i)+'m</h3>'+arrowDetails(a,s)+statCards(individual,s)+breakdownBlock(individual,s)+'</div>';
@@ -580,7 +583,7 @@
     return tableWrap('<thead><tr>'+head+'</tr></thead><tbody>'+rows.join('')+'</tbody><tfoot><tr>'+foot+'</tr></tfoot>','detail-table fixed-team-arrows');
   }
   function fixedTeamShareText(h){
-    const s=h.setup,dt=shortDateTime(h.completedAt||h.date),teams=teamResults(h).sort((a,b)=>a.rank-b.rank);
+    const s=h.setup,dt=shortDateTime(h.completedAt||h.date),teams=teamResults(h).sort((a,b)=>(Number(a.rank)||Infinity)-(Number(b.rank)||Infinity));
     const rule='--------------------------------------------------',pts=t('pts','mata');
     const lines=['🎯 *'+(customTeamTitle(h)||t('Archery Team Results','Keputusan Memanah Berpasukan'))+'*',
       '*'+dt.date.replace(/\//g,'-')+'* | '+dt.day+' | '+dt.time,
@@ -644,13 +647,13 @@
   function printTeamResult(h,options=printDefaults(),fragment=false){
     if(!fixed(h?.setup))return;
     const w=fragment?null:window.open('','_blank');if(!fragment&&!w)return alertUser(t('Allow pop-ups to print.','Benarkan pop-up untuk mencetak.'));
-    const layout=window.scoreboardReportPrint,s=h.setup,title=reportTitle(h),teams=teamResults(h).sort((a,b)=>a.rank-b.rank);
+    const layout=window.scoreboardReportPrint,s=h.setup,title=reportTitle(h),teams=teamResults(h).sort((a,b)=>(Number(a.rank)||Infinity)-(Number(b.rank)||Infinity));
     const meta='<table class="meta"><tbody>'+reportMeta(h).map(([label,value])=>'<tr><th>'+esc(label)+'</th><td>'+esc(value)+'</td></tr>').join('')+'</tbody></table>';
     const ranking=options.has('summary')?rankTable(h,false,options):'';
     const details=teams.map(team=>{
       if(!options.has('summary')&&!options.has('arrowdetails')&&!options.has('breakdown'))return '';
       const stats=reportStats(team.archers,s);
-      const heading='<h2>'+esc(team.name)+'</h2>';
+      const heading='<h2>'+esc(team.name)+(team.retired?' · RET':'')+'</h2>';
       const teamSummary=options.has('summary')?table(h,team,true,heading):heading;
       const teamBreakdown=options.has('breakdown')?breakdownBlock(stats,s,true,team.name):'';
       const individual=options.has('arrowdetails')||options.has('breakdown')?team.archers.map((a,i)=>{
@@ -674,6 +677,6 @@
     r76Print=function(h,o,fragment=false){return fixed(h?.setup)?printTeamResult(h,o,fragment):basePrint.apply(this,arguments);};
   }
   const style=document.createElement('style');style.textContent='.compact-grid-scroll .fixed-round-grid .score-grid-header>div:nth-last-child(2){font-size:.68rem!important;white-space:nowrap}.fixed-round-grand-total{display:flex;align-items:center;justify-content:space-between;margin:8px 4px 12px;padding:10px 12px;border-radius:9px;background:#075a9c;color:#fff;font-size:.88rem;font-weight:850}.fixed-round-grand-total strong{font-size:1.05rem}.fixed-team-count{margin:0 0 14px}.fixed-count-control{display:grid;grid-template-columns:52px 1fr 52px;align-items:center;border:1px solid #cbd5e1;border-radius:12px;overflow:hidden;min-height:48px}.fixed-count-control button{height:48px;border:0;background:#e7eef6;color:#0b2f5b;font-size:1.4rem;font-weight:850}.fixed-count-control button:disabled{opacity:.4}.fixed-count-control output{text-align:center;font-size:1.1rem;font-weight:800}.fixed-team-roster{display:grid;gap:14px}.fixed-team-roster:has(.fixed-team-card:nth-child(2)) .fixed-team-card{border:1px solid var(--line,#cbd5e1);border-radius:12px;padding:12px}.fixed-team-card h3{margin:0 0 10px;color:var(--navy);font-size:1rem}.fixed-archer-entry{position:relative;width:100%}.setup-page .fixed-archer-entry input{padding-right:50px!important}.setup-page .fixed-picker{position:absolute;z-index:2;right:1px;top:1px;bottom:1px;width:48px;display:flex;align-items:center;justify-content:center;padding:0!important;margin:0!important;border:0;border-left:1px solid #cbd5e1;border-radius:0 11px 11px 0;background:#eaf1f8;color:#0b2f5b;cursor:pointer;touch-action:manipulation;pointer-events:auto}.fixed-picker span{font-size:11px;font-weight:900;line-height:1;pointer-events:none}body.dark .setup-page .fixed-picker{background:#243449;color:#f8fafc;border-color:#475467}.fixed-roster-picker{display:flex;flex-direction:column;gap:10px}.fixed-roster-picker .fixed-picker-hint{margin:0;text-align:center;font-size:.86rem}.fixed-picker-search{width:100%;min-height:44px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:10px;font-size:16px}.fixed-picker-list{display:grid;gap:6px;max-height:48vh;overflow-y:auto;overscroll-behavior:contain;min-height:0}.fixed-picker-option{display:block;width:100%;min-height:46px;padding:10px 12px;text-align:left;white-space:normal;overflow-wrap:anywhere;color:var(--text,#102f50);background:var(--card,#fff);border:1px solid var(--line,#cbd5e1);border-radius:9px;font-size:1rem;font-weight:650;touch-action:manipulation;cursor:pointer}.fixed-picker-option.selected{border-color:#075a9c;background:#075a9c;color:#fff}.fixed-picker-empty{color:var(--text,#102f50);padding:12px 0}.fixed-roster-picker .fixed-picker-close{margin-top:4px}.fixed-scoring-team{display:flex;align-items:center;gap:8px;padding:5px 8px;background:var(--card,#fff);flex:0 0 auto}.fixed-scoring-team label{font-size:.8rem;font-weight:800}.fixed-scoring-team select{flex:1;min-width:0;min-height:32px;padding:4px 8px;border:1px solid var(--line,#cbd5e1);border-radius:8px;font-size:.85rem;font-weight:750}.fixed-team-ranking{margin:10px 0}.fixed-team-result{margin-top:12px}.setup-page .fixed-team-mode{grid-template-columns:1fr;margin:8px 0 14px}.setup-page .fixed-team-mode .distance-mode-btn{width:100%;white-space:normal!important}.fixed-team-name{display:block;margin:8px 0 12px}.fixed-team-names{display:grid;gap:10px}.setup-page .fixed-team-name input,.setup-page .fixed-team-names input{width:100%;border:1px solid #cbd5e1!important;border-radius:12px!important;box-shadow:none!important;padding:8px 12px;font-size:1rem;font-weight:500}.setup-page .fixed-team-name input:focus,.setup-page .fixed-team-names input:focus{outline:2px solid #0d6efd;outline-offset:1px}.fixed-team-hint{font-size:.86rem;margin:10px 0}.fixed-team-distances{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}.fixed-team-distances label{overflow-wrap:anywhere}.fixed-team-preview{margin-top:12px}.fixed-team-nav{grid-template-columns:1fr 1fr!important}.fixed-team-table th,.fixed-team-table td{padding:7px 5px;text-align:center;white-space:normal}.fixed-team-total{display:flex;flex-direction:column;align-items:center;gap:5px;margin:16px 0}.fixed-team-total strong{font-size:1.25rem}.fixed-team-actions{display:grid;gap:8px;margin-top:12px}#fixedTaamPreset{margin:8px 0}';style.textContent+=`
-.fixed-team-table-wrap{width:100%;overflow-x:auto;margin:12px 0 0}.fixed-team-table{width:100%;border-collapse:separate;border-spacing:0;font-size:.76rem;table-layout:auto}.fixed-team-table th,.fixed-team-table td{padding:8px 5px;text-align:center;overflow-wrap:anywhere;border-right:1px solid var(--line,#d1d5db);border-bottom:1px solid var(--line,#d1d5db)}.fixed-team-table tr>:first-child{border-left:1px solid var(--line,#d1d5db)}.fixed-team-table thead th{background:#0b2f50;color:#fff;border-top:1px solid var(--line,#d1d5db);font-weight:900}.fixed-team-table thead th:first-child{border-radius:7px 0 0 0}.fixed-team-table thead th:last-child{border-radius:0 7px 0 0}.fixed-team-table tbody tr:nth-child(even){background:#f8fafc}.fixed-team-table tfoot td{background:#eaf0f6;color:#0b2f50;font-weight:900}.fixed-team-table td{white-space:nowrap}.fixed-team-ranking td:nth-child(2){white-space:normal}.fixed-team-ranking-wide th{white-space:nowrap}.fixed-team-ranking-wide td:nth-child(2){min-width:72px}.fixed-team-result .result-archer-total{grid-template-columns:minmax(0,1.35fr) minmax(0,.8fr) minmax(0,.8fr) minmax(0,1fr) minmax(0,1.1fr);gap:4px;overflow:visible}.fixed-team-result .result-archer-total span{overflow-wrap:anywhere}.fixed-team-actions.result-actions{grid-template-columns:1fr}.fixed-team-actions.result-actions .btn{width:100%}.fixed-team-rounds th{white-space:normal;min-width:0}.fixed-team-rounds th:first-child,.fixed-team-rounds th:last-child{white-space:nowrap}.fixed-team-arrows{min-width:240px}.fixed-team-arrows th{white-space:nowrap}.fixed-team-ranking{margin:0}.fixed-team-heading{color:var(--navy);font-size:1.18rem;margin:4px 0 10px;overflow-wrap:anywhere}.fixed-team-print .fixed-team-meta-wide{flex-basis:100%}.fixed-team-max b{display:block;margin-bottom:3px}.fixed-team-summary-meta{flex-wrap:wrap;gap:8px}.fixed-team-result .result-archer{margin-top:18px;padding-top:15px}.fixed-team-total{text-align:center}.fixed-team-total span{font-size:.85rem}.dark .fixed-team-table tbody tr:nth-child(even){background:#243449}.dark .fixed-team-table tfoot td{background:#243449;color:#fff}.dark .fixed-team-table{background:var(--card,#182334)}.dark .fixed-team-print .result-meta span{color:var(--text,#e5e7eb)}
+.fixed-roster-nav{grid-template-columns:repeat(3,minmax(0,1fr))!important}.fixed-team-table-wrap{width:100%;overflow-x:auto;margin:12px 0 0}.fixed-team-table{width:100%;border-collapse:separate;border-spacing:0;font-size:.76rem;table-layout:auto}.fixed-team-table th,.fixed-team-table td{padding:8px 5px;text-align:center;overflow-wrap:anywhere;border-right:1px solid var(--line,#d1d5db);border-bottom:1px solid var(--line,#d1d5db)}.fixed-team-table tr>:first-child{border-left:1px solid var(--line,#d1d5db)}.fixed-team-table thead th{background:#0b2f50;color:#fff;border-top:1px solid var(--line,#d1d5db);font-weight:900}.fixed-team-table thead th:first-child{border-radius:7px 0 0 0}.fixed-team-table thead th:last-child{border-radius:0 7px 0 0}.fixed-team-table tbody tr:nth-child(even){background:#f8fafc}.fixed-team-table tfoot td{background:#eaf0f6;color:#0b2f50;font-weight:900}.fixed-team-table td{white-space:nowrap}.fixed-team-ranking td:nth-child(2){white-space:normal}.fixed-team-ranking-wide th{white-space:nowrap}.fixed-team-ranking-wide td:nth-child(2){min-width:72px}.fixed-team-result .result-archer-total{grid-template-columns:minmax(0,1.35fr) minmax(0,.8fr) minmax(0,.8fr) minmax(0,1fr) minmax(0,1.1fr);gap:4px;overflow:visible}.fixed-team-result .result-archer-total span{overflow-wrap:anywhere}.fixed-team-actions.result-actions{grid-template-columns:1fr}.fixed-team-actions.result-actions .btn{width:100%}.fixed-team-rounds th{white-space:normal;min-width:0}.fixed-team-rounds th:first-child,.fixed-team-rounds th:last-child{white-space:nowrap}.fixed-team-arrows{min-width:240px}.fixed-team-arrows th{white-space:nowrap}.fixed-team-ranking{margin:0}.fixed-team-heading{color:var(--navy);font-size:1.18rem;margin:4px 0 10px;overflow-wrap:anywhere}.fixed-team-print .fixed-team-meta-wide{flex-basis:100%}.fixed-team-max b{display:block;margin-bottom:3px}.fixed-team-summary-meta{flex-wrap:wrap;gap:8px}.fixed-team-result .result-archer{margin-top:18px;padding-top:15px}.fixed-team-total{text-align:center}.fixed-team-total span{font-size:.85rem}.dark .fixed-team-table tbody tr:nth-child(even){background:#243449}.dark .fixed-team-table tfoot td{background:#243449;color:#fff}.dark .fixed-team-table{background:var(--card,#182334)}.dark .fixed-team-print .result-meta span{color:var(--text,#e5e7eb)}
 `;document.head.appendChild(style);
 })();

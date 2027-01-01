@@ -237,7 +237,7 @@ function finishCategory(v){
  await choose('adultIndividual',['Lelaki','Wanita','Campuran']);
  await setRoster(0,['Ahmad']);await setRoster(1,['Siti']);await setRoster(2,['Ali','Aina']);
  run('kmtkStartBatch()');
- assert(sandbox.rendered.includes('kmtk-batch-nav four')&&sandbox.rendered.includes('kmtkScoringArcherPicker()'));
+ assert(sandbox.rendered.includes('kmtk-batch-nav four')&&sandbox.rendered.includes('kmtkManageArchers()'));
  run("enterScore('5');kmtkScoringArcherPicker()");
  const popup=()=>elements.get('kmtkScoringArcherDialog').innerHTML;
  assert(popup().includes('Men · 50m/40m/30m')&&popup().includes('Women · 50m/40m/30m')&&popup().includes('Mixed · 50m/40m/30m'));
@@ -279,7 +279,7 @@ function finishCategory(v){
      assert.equal(run('currentPracticeDistance()'),kind==='adultTeam'?30:[30,25,20][i]);
      run('kmtkScoringArcherPicker()');
      if(kind.endsWith('Team')){
-       assert(!elements.has('kmtkScoringArcherDialog'));assert(sandbox.rendered.includes('kmtk-batch-nav two'));
+       assert(!elements.has('kmtkScoringArcherDialog'));assert(sandbox.rendered.includes('kmtk-batch-nav three'));
        run('fixedSelectArcher(1)');assert.equal(run('activeArcher().name'),'Mixed B');run('fixedSelectArcher(0)');
      }else{
        assert(!popup().includes('Men ·')&&!popup().includes('Boys ·')&&!popup().includes('Girls ·'));
@@ -315,5 +315,82 @@ function finishCategory(v){
  assert(fs.readFileSync('service-worker.js','utf8').includes('assets/timer-warning-double-beep.mp3?v=1'));
  assert(fs.statSync('assets/timer-warning-double-beep.mp3').size>1000);
  console.log('PASS warning once at threshold, pause/resume, reset, start/stop whistles, short warning and cached audio asset');
+
+ // New roster controls: normal session, no fabricated locks or scores, and
+ // saved ranking excludes withdrawn participants even when their score is high.
+ run("S.session=null;clearUnfinished();startPracticeSetup();S.setup={...JSON.parse(JSON.stringify(DEFAULT_SETUP)),mode:'team',rounds:2,ends:2,arrows:3,matrix:'5-1'};S.active=['Retired A','Continuing B','Mistake C'];S.active.forEach(registerArcher);startSession()");
+ assert.equal(run('S.session.archers.length'),3);
+ run('manageSessionArchers()');const manager=()=>elements.get('sessionRosterDialog').innerHTML;
+ assert(manager().includes('RETIRE ARCHER')&&manager().includes('DELETE ARCHER')&&manager().includes('ADD ARCHER'));
+ submit(5);assert.equal(run('activeArcher().name'),'Continuing B');
+ run("sessionRosterActionList('delete')");assert(!manager().includes('>Retired A</button>')&&manager().includes('>Mistake C</button>'));
+ await run("applySessionRosterAction('delete',0)");assert.equal(run('S.session.archers.length'),3);
+ await run("applySessionRosterAction('delete',2)");assert.equal(run('S.session.archers.length'),2);
+ assert(run("S.archers.includes('Mistake C')")); // removal is session-only
+ await run("applySessionRosterAction('retire',0)");
+ assert(run('S.session.archers[0].retired'));assert.equal(run('S.session.archers[0].locked.flat().filter(Boolean).length'),1);
+ assert.equal(run('S.session.archers[0].scores[0][0][0]'),'5');assert.equal(run('activeArcher().name'),'Continuing B');
+ assert.deepEqual(json('currentRanking().map(x=>x.archer.name)'),['Continuing B','Retired A']);
+ run('summary()');assert(sandbox.rendered.includes('RET')&&sandbox.rendered.includes('Retired A'));
+ // Restore after a reload; resume scoring from the real first unsubmitted end.
+ run('S.session=null;resumeUnfinished()');assert(run('S.session.archers[0].retired'));
+ await run("applySessionRosterAction('reinstate',0)");assert(!run('S.session.archers[0].retired'));
+ assert.equal(run('S.session.archers[0].scores[0][0][0]'),'5');
+ await run("applySessionRosterAction('retire',0)");
+ finishCategory(4);assert(run('allSessionComplete()'));assert(run('getUnfinished()'));
+ await run('finishSession()');
+ assert.equal(run('S.history[0].archers[0].retired'),true);assert.equal(run('historyRanking(S.history[0])[1].archer.name'),'Retired A');
+ run("r76Print(S.history[0],new Set(['summary','arrowdetails','breakdown']))");assert(pdf.includes('<td>RET</td>')&&pdf.includes('Retired A · RET'));
+ assert(sandbox.rendered.includes('RET'));
+ console.log('PASS standard retire/delete/reinstate with existing marks, skip rotation, resume, final ranking and PDF');
+
+ // All participants can retire without losing an unsaved session. Reinstate
+ // from the unfinished record, even when allSessionComplete was true.
+ await choose('adultIndividual',['Campuran']);await setRoster(0,['Solo Retire']);run('kmtkStartBatch()');
+ await run("applySessionRosterAction('retire',0)");assert(run('allSessionComplete()'));assert(run('getUnfinished()'));
+ run('S.session=null;resumePausedSession()');assert(run('S.session.archers[0].retired'));
+ await run("applySessionRosterAction('reinstate',0)");assert(!run('allSessionComplete()'));
+ assert.equal(run('activeArcher().name'),'Solo Retire');
+ console.log('PASS last participant retire, resume and reinstate');
+
+ // Management follows the selected category and preserves other categories.
+ await choose('adultIndividual',['Lelaki','Wanita']);await setRoster(0,['Retire Men','Men Remain']);await setRoster(1,['Women Remain']);run('kmtkStartBatch()');
+ run('kmtkManageArchers()');assert(elements.get('kmtkScoringArcherDialog').innerHTML.includes('Women'));
+ await run('kmtkManageCategory(0)');assert(manager().includes('RETIRE ARCHER'));
+ submit(5);await run("applySessionRosterAction('retire',0)");
+ finishCategory(4);await switchCat(1);finishCategory(3);
+ await run('finishSession()');assert.equal(run('S.history[0].archers[0].retired'),true);
+ assert.equal(run('S.history[1].archers[0].retired'),undefined);
+ run("kmtkPrintCategories(S.history.slice(0,2))");assert(pdf.includes('<td>RET</td>'));
+ await run("kmtkShareCategories(S.history.slice(0,2))");assert(decodeURIComponent(shareURL).includes('RET. *Retire Men*'));
+ console.log('PASS KMTK multi-category withdraw and remaining category completion, PDF/WhatsApp');
+
+ // A trio is atomic: retire/reinstate/delete the entire team. Delete an
+ // unstarted team of three only, keep team assignments and score history.
+ await choose('adultTeam',['Lelaki']);await setRoster(0,['A1','A2','A3','B1','B2','B3','C1','C2','C3'],['Alpha','Bravo','Charlie']);run('kmtkStartBatch()');
+ submit(5);await run("applySessionRosterAction('delete',0)");assert.equal(run('S.session.archers.length'),9);
+ await run("applySessionRosterAction('delete',2)");assert.equal(run('S.session.archers.length'),6);assert.equal(run('S.setup.fixedArcher.teamCount'),2);
+ await run("applySessionRosterAction('retire',0)");assert(run('S.session.archers.slice(0,3).every(a=>a.retired)'));assert.equal(run('activeArcher().name'),'B1');
+ assert.deepEqual(json('fixedTeamResults(S.session).map(x=>x.rank)'),['RET',1]);
+ await run("applySessionRosterAction('reinstate',0)");assert(run('S.session.archers.slice(0,3).every(a=>!a.retired)'));
+ assert.equal(run('S.session.archers[0].locked[0][0]'),true);
+ await run("applySessionRosterAction('retire',0)");finishCategory(4);await run('finishSession()');
+ assert.deepEqual(json('fixedTeamResults(S.history[0]).map(x=>x.rank)'),['RET',1]);
+ assert.equal(run('fixedTeamResults(S.history[0])[0].total'),30);
+ run("kmtkPrintCategories([S.history[0]])");assert(pdf.includes('Alpha · RET'));
+ await run("kmtkShareCategories([S.history[0]])");assert(decodeURIComponent(shareURL).includes('RET. *Alpha*'));
+ console.log('PASS whole trio retire/reinstate/delete, skip sequence, correct rank, total and reports');
+ // Load the actual 2D/3D rotation + ordinary WhatsApp renderers, which
+ // are normally loaded earlier in index.html.
+ load('r76-update.js');load('r78-update.js');load('r83-update.js');
+ run("S.session=null;clearUnfinished();startPracticeSetup();S.setup={...JSON.parse(JSON.stringify(DEFAULT_SETUP)),mode:'team',practiceType:'3d',checkPoints:3,ends:3,rounds:1,arrows:3,matrix:'5-1',group:false,lane:false};S.active=['Game A','Game B','Game C'];S.active.forEach(registerArcher)");
+ await run('startSession()');assert.equal(run('S.session.archers.length'),3);
+ submit(5);assert.equal(run('activeArcher().name'),'Game B');
+ await run("applySessionRosterAction('retire',1)");
+ assert.equal(run('activeArcher().name'),'Game C');submit(3);assert.equal(run('activeArcher().name'),'Game A');assert.equal(run('currentEndNo()'),2);
+ finishCategory(4);await run('finishSession()');
+ assert.equal(run('S.history[0].archers[1].retired'),true);
+ run("r76Share(S.history[0],new Set(['highest','score','average']))");assert(decodeURIComponent(shareURL).includes('RET. *Game B*'));
+ console.log('PASS actual 3D CP rotation and ordinary WhatsApp RET label');
  console.log('PASS all four multi-category KMTK formats');
 })().catch(err=>{console.error(err);process.exitCode=1});

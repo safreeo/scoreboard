@@ -17,7 +17,7 @@
   const r109BaseExit=window.showExitDialog;
   window.showExitDialog=function(){
     if(!S.session)return r109BaseExit?.();
-    const saved=!!S.session.savedToHistory || (typeof allSessionComplete==='function' && allSessionComplete());
+    const saved=!!S.session.savedToHistory;
     if(!saved)return r109BaseExit?.();
     document.getElementById('exitDialog')?.remove();
     const bm=isBM(),o=document.createElement('div');o.id='exitDialog';o.className='modal-overlay';
@@ -44,8 +44,8 @@
       ?resultDistanceTotals(a,setup):[];
     const rows=ranking.map((item,i)=>{
       const a=item.archer,m=item.metrics,[c1,c2]=r77HighestCounts(a,setup.matrix);
-      const distanceCells=distanceScores(a).map(score=>`<td><b>${score}</b></td>`).join('');
-      return `<tr><td>${i+1}</td><td>${esc(a.name)}${(o.has('lane')&&h.lanes?.[a.name]!==undefined)||(o.has('group')&&h.groups?.[a.name]!==undefined)?' ('+[o.has('lane')&&h.lanes?.[a.name]!==undefined?'Lane '+esc(h.lanes[a.name]):'',o.has('group')&&h.groups?.[a.name]!==undefined?'Group '+esc(h.groups[a.name]):''].filter(Boolean).join(', ')+')':''}</td>${distanceCells}<td>${m.total}</td>${o.has('highest')?`<td>${c1}</td><td>${c2}</td>`:''}${o.has('score')?`<td>${m.score.toFixed(1)}%</td>`:''}${o.has('average')?`<td>${m.avg.toFixed(2)}</td>`:''}</tr>`;
+      const distanceCells=distanceScores(a).map((score,i)=>`<td><b>${retiredDistanceDisplay(a,setup,i,score)}</b></td>`).join('');
+      return `<tr><td>${archerRankLabel(a,i)}</td><td>${esc(a.name)}${(o.has('lane')&&h.lanes?.[a.name]!==undefined)||(o.has('group')&&h.groups?.[a.name]!==undefined)?' ('+[o.has('lane')&&h.lanes?.[a.name]!==undefined?'Lane '+esc(h.lanes[a.name]):'',o.has('group')&&h.groups?.[a.name]!==undefined?'Group '+esc(h.groups[a.name]):''].filter(Boolean).join(', ')+')':''}</td>${distanceCells}<td>${m.total}</td>${o.has('highest')?`<td>${c1}</td><td>${c2}</td>`:''}${o.has('score')?`<td>${m.score.toFixed(1)}%</td>`:''}${o.has('average')?`<td>${m.avg.toFixed(2)}</td>`:''}</tr>`;
     });
     const distanceHeaders=distanceColumns.map(d=>`<th>${esc(d)}m</th>`).join('');
     const th=`<th>${T.rank}</th><th>${T.archer}</th>${distanceHeaders}<th>${T.total}</th>${o.has('highest')?`<th>${esc(l1)}</th><th>${esc(l2)}</th>`:''}${o.has('score')?`<th>${T.score}</th>`:''}${o.has('average')?`<th>${T.avg}</th>`:''}`;
@@ -80,14 +80,14 @@
           const rr=Array.from({length:block.ends},(_,li)=>{
             const ei=block.start-1+li,vals=a.scores?.[r-1]?.[ei]||Array(arrows).fill('');
             const total=vals.reduce((sum,v)=>sum+scoreValue(v),0);blockTotal+=total;
-            return `<tr><td>${li+1}</td>${Array.from({length:arrows},(_,ai)=>`<td>${esc(vals[ai]||'-')}</td>`).join('')}<td><b>${total}</b></td></tr>`;
+            return `<tr><td>${li+1}</td>${Array.from({length:arrows},(_,ai)=>`<td>${esc(vals[ai]||'-')}</td>`).join('')}<td><b>${a.retired&&!vals.some(v=>v!==""&&v!=null)?"—":total}</b></td></tr>`;
           });
           const heading=setup.distanceMode==='multiple'?`${T.round} ${r} - ${block.distance}m`:`${T.round} ${r}`;
           const foot=setup.distanceMode==='multiple'?`${block.distance}m ${T.total.toUpperCase()}`:`${T.round} ${r} ${T.total.toUpperCase()}`;
           body+=layout.table({heading:`<h4>${heading}</h4>`,head:`<th>${T.end}</th>${Array.from({length:arrows},(_,i)=>`<th>A${i+1}</th>`).join('')}<th>${T.total}</th>`,rows:rr,total:`<td colspan="${arrows+1}"><b>${foot}</b></td><td><b>${blockTotal}</b></td>`,columns:arrows+2});
         });
       }
-      return `<h3>${esc(a.name)}${[o.has('lane')&&h.lanes?.[a.name]!==undefined?'Lane '+esc(h.lanes[a.name]):'',o.has('group')&&h.groups?.[a.name]!==undefined?'Group '+esc(h.groups[a.name]):''].filter(Boolean).length?' ('+[o.has('lane')&&h.lanes?.[a.name]!==undefined?'Lane '+esc(h.lanes[a.name]):'',o.has('group')&&h.groups?.[a.name]!==undefined?'Group '+esc(h.groups[a.name]):''].filter(Boolean).join(', ')+')':''}</h3>${body}`;
+      return `<h3>${esc(a.name)}${a.retired?" · RET":""}${[o.has('lane')&&h.lanes?.[a.name]!==undefined?'Lane '+esc(h.lanes[a.name]):'',o.has('group')&&h.groups?.[a.name]!==undefined?'Group '+esc(h.groups[a.name]):''].filter(Boolean).length?' ('+[o.has('lane')&&h.lanes?.[a.name]!==undefined?'Lane '+esc(h.lanes[a.name]):'',o.has('group')&&h.groups?.[a.name]!==undefined?'Group '+esc(h.groups[a.name]):''].filter(Boolean).join(', ')+')':''}</h3>${body}`;
     }).join(''):'';
     // Print-safe vector bars: Android PDF printers may omit CSS background fills.
     // Inline SVG rectangles are document content and remain visible in saved PDFs.
