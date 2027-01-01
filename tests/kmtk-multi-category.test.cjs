@@ -111,13 +111,14 @@ function finishCategory(v){
  assert.equal(run('S.history[0].note'),'Group practice <great>');
  assert.equal(JSON.parse(memory.get('as_history'))[0].note,'Group practice <great>');
  assert(run('kmtkHistoryCard(S.history[1],1)').includes('Group practice &lt;great&gt;'));
- assert(run('kmtkHistoryCard(S.history[1],1)').includes('deleteHistoryNote(0)'));
- assert(!run('kmtkHistoryCard(S.history[1],1)').includes('ADD NOTE'));
+ const savedGroupNote=run('kmtkHistoryCard(S.history[1],1)');
+ assert(savedGroupNote.includes('ADD NOTE')&&savedGroupNote.includes('editHistoryNote(0)'));
+ assert(!savedGroupNote.includes('history-note-icon')&&!savedGroupNote.includes('deleteHistoryNote(0)'));
  assert(!run('S.history[1].note'));
  run('editHistoryNote(0)');assert(elements.get('historyNoteDialog').innerHTML.includes('Group practice &lt;great&gt;'));
  elements.set('historyNoteText',{value:'Updated note'});run('saveHistoryNote(0)');
  assert.equal(run('S.history[0].note'),'Updated note');
- run('deleteHistoryNote(0)');assert.equal(run('S.history[0].note'),'');
+ run('editHistoryNote(0)');elements.set('historyNoteText',{value:'   '});run('saveHistoryNote(0)');assert.equal(run('S.history[0].note'),'');
  assert(run('kmtkHistoryCard(S.history[1],1)').includes('ADD NOTE'));
  run("localStorage.setItem('scoreboard_language_v11','bm')");
  assert(run('kmtkHistoryCard(S.history[1],1)').includes('TAMBAH NOTA'));

@@ -92,7 +92,7 @@ function saveArchive(title){
  archiveId=id;archiveTitle=title;saveState();
 }
 function archiveNoteHTML(r,i){
- const {action,row}=historyNoteMarkup(r.note,'elEditArchiveNote('+i+')','elDeleteArchiveNote('+i+')');
+ const {action,row}=historyNoteMarkup(r.note,'elEditArchiveNote('+i+')');
  return '<div style="margin:8px 0 12px">'+action+row+'</div>';
 }
 window.elEditArchiveNote=i=>{

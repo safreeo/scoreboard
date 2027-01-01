@@ -221,7 +221,8 @@ const call=fn=>fn({preventDefault(){},stopPropagation(){}});
  run("S.history[0].note='Test note'");
  const teamWithNote=run('historyListHTML()');
  assert(teamWithNote.includes('Test note')&&teamWithNote.includes('history-note-row'));
- assert(!teamWithNote.split('</section>')[0].includes('ADD NOTE'));
+ assert(teamWithNote.split('</section>')[0].includes('ADD NOTE'));
+ assert(!teamWithNote.split('</section>')[0].includes('history-note-icon'));
  run("delete S.history[0].note");
  console.log('PASS multi-team history datetime, left title, add/edit note controls');
 
